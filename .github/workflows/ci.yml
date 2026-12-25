@@ -26,9 +26,30 @@ jobs:
 
       - name: Build server
         run: xmake build server
-        
+
       - name: Build proxy
         run: xmake build proxy
-        
+
       - name: Build launcher
         run: xmake build launcher
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package/CoopAndreas | Out-Null
+          function Copy-Built($name, $target) {
+            $file = Get-ChildItem build -Recurse -Filter $name | Where-Object { $_.FullName -notmatch '\\\.objs\\' } | Select-Object -First 1
+            if (-not $file) { throw "$name was not built" }
+            Copy-Item $file.FullName "package/$target"
+          }
+          Copy-Built 'CoopAndreasSA.dll' 'CoopAndreasSA.dll'
+          Copy-Built 'proxy.dll' 'eax.dll'
+          Copy-Built 'LaunchCoopAndreas.exe' 'LaunchCoopAndreas.exe'
+          Copy-Built 'server.exe' 'server.exe'
+          Get-ChildItem build -Recurse -Filter 'LaunchCoopAndreas.exe.manifest' | Select-Object -First 1 | Copy-Item -Destination package
+          Copy-Item scm/main.scm, scm/script.img package/CoopAndreas
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoopAndreas
+          path: package
