@@ -6,6 +6,7 @@
 #include "stdafx.h"
 #include <CWeatherSync.h>
 #include <CMoonSync.h>
+#include <CRadioSync.h>
 #include <game_sa/CTagManager.h>
 
 PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* pPlayerConnected)
@@ -76,6 +77,7 @@ PACKET_HANDLER(ePacketType::PLAYER_HANDSHAKE, Packets::System::PlayerHandshake* 
     CNetworkVehicleManager::ResetIdAllocator();
     CNetworkPedManager::ResetIdAllocator();
     CNetworkObjectManager::ResetIdAllocator();
+    CRadioSync::Reset();
 
     CNetwork::m_bAuthenticated = true;
     CPatch::RevertTemporaryPatches();

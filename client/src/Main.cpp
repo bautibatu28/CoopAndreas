@@ -29,6 +29,7 @@
 #include <CKeySync.h>
 #include <CCompatibilityChecker.h>
 #include <CWeatherSync.h>
+#include <CRadioSync.h>
 #include <network/packets/scripts.h>
 
 unsigned int lastOnFootSyncTickRate = 0;
@@ -61,6 +62,12 @@ public:
                 CServerTime::Process();
                 CNetwork::ProcessReceive();
                 GetPacketBuffer().Process();
+
+                if (CNetwork::m_bAuthenticated)
+                {
+                    CRadioSync::Process();
+                    CRadioVehicleSync::Process();
+                }
 
                 uint32_t currentTime = GetTickCount();
                 if (currentTime - startTime >= 1000)

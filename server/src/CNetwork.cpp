@@ -1,5 +1,6 @@
 #include "CNetworkPlayerManager.h"
 #include "CRTTBroadcastManager.h"
+#include "CRadioStationManager.h"
 #include "CPacketFactory.h"
 #include "logger.h"
 #include "network/packet.h"
@@ -118,6 +119,7 @@ void CNetwork::HandlePlayerDisconnected(ENetEvent& event)
     CNetworkVehicleManager::RemoveAllHostedAndNotify(pNetworkPlayer);
     CNetworkObjectManager::RemoveAllHostedAndNotify(pNetworkPlayer);
 
+    CRadioStationManager::HandlePlayerDisconnected(pNetworkPlayer);
     CNetworkPlayerManager::Remove(pNetworkPlayer);
 
     Packets::System::PlayerDisconnected playerDisconnected{};
@@ -294,6 +296,8 @@ void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::Playe
              GetPacketFactory().Send(Packets::Scripts::g_lastEnExData, pNewNetworkPlayer);
          }
     }
+
+    CRadioStationManager::SendAllTo(pNewNetworkPlayer);
 
     CNetworkPlayerManager::AssignHostToFirstPlayer();
 }

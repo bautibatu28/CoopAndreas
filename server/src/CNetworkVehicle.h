@@ -31,6 +31,7 @@ public:
     vehicleid_t m_trailerId{};
     bool m_bIsTrain = false;
     Packets::Vehicles::STrainSnapshot m_train{};
+    uint8_t m_nRadioStation = 0;  // 0 - nobody has announced it yet
 
     void ReassignSyncer(CNetworkPlayer* newSyncer);
     void SetOccupant(int8_t seatid, CNetworkPlayer* player);

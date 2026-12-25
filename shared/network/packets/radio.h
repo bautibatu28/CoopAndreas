@@ -1,0 +1,123 @@
+#pragma once
+
+#include <cstdint>
+#include "network/ids.h"
+#include "network/packet.h"
+#include "serialize.h"
+
+// How the radio sync works:
+//
+// Every station has a "leader", one of the players that are listening to it. The leader's game keeps picking the
+// songs, adverts and DJ lines as usual, and announces what is playing and since when. The other listeners play the
+// same queue at the same position. The server chooses the leader, remembers the last state of every station
+// and hands the station over to another listener when the leader stops listening.
+
+namespace RadioShared
+{
+// the stations that can be synced: from Playback FM to WCTR. The police radio and the user tracks are always local
+static constexpr int FIRST_STATION = 1;
+static constexpr int LAST_STATION = 11;
+static constexpr int STATION_USER_TRACKS = 12;
+static constexpr int STATION_OFF = 13;
+
+static constexpr int QUEUE_SIZE = 5;
+static constexpr int MAX_TRACK_ID = 8191;
+static constexpr int MAX_TRACK_TYPE = 5;  // indent, advert, dj banter, intro, track, outro
+static constexpr int MAX_TRACK_INDEX = 30;
+
+static constexpr uint32_t HEARTBEAT_INTERVAL_MS = 2000;
+static constexpr uint32_t LEADER_TIMEOUT_MS = 5000;
+
+inline bool IsSyncedStation(int station)
+{ return station >= FIRST_STATION && station <= LAST_STATION; }
+
+// the user tracks are not announced, the others may not have any
+inline bool IsSharedVehicleStation(int station)
+{ return IsSyncedStation(station) || station == STATION_OFF; }
+
+struct Timeline
+{
+    int32_t trackIds[QUEUE_SIZE] = {-1, -1, -1, -1, -1};
+    int32_t trackTypes[QUEUE_SIZE] = {0, 0, 0, 0, 0};
+    int32_t trackIndices[QUEUE_SIZE] = {-1, -1, -1, -1, -1};
+    int32_t count = 0;
+
+    // the server time when trackIds[0] was at 0 ms. It wraps around, always compare it by a signed difference
+    uint32_t startedAt = 0;
+
+    // false until the leader has measured the real playback position of trackIds[0]
+    bool exact = false;
+};
+}  // namespace RadioShared
+
+namespace Packets::Radio
+{
+// client -> server: what the sender is listening to, sent periodically
+// server -> client: the state of the station according to its leader
+class RadioStationState : public Packet
+{
+    DEFINE_PACKET_TYPE(RadioStationState, ePacketType::RADIO_STATION_STATE, ePacketChannel::EVENT);
+
+public:
+    playerid_t leaderPlayerid{};  // set by the server
+    int32_t station = RadioShared::FIRST_STATION;
+    bool listening = false;  // false - the sender is not listening to the station anymore
+    RadioShared::Timeline timeline{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_playerid(stream, leaderPlayerid);
+        serialize_int(stream, station, RadioShared::FIRST_STATION, RadioShared::LAST_STATION);
+        serialize_bool(stream, listening);
+        if (!listening)
+        {
+            return true;
+        }
+
+        serialize_int(stream, timeline.count, 1, RadioShared::QUEUE_SIZE);
+        for (int i = 0; i < RadioShared::QUEUE_SIZE; i++)
+        {
+            if (i >= timeline.count)
+            {
+                if (Stream::IsReading)
+                {
+                    timeline.trackIds[i] = -1;
+                    timeline.trackTypes[i] = 0;
+                    timeline.trackIndices[i] = -1;
+                }
+                continue;
+            }
+            serialize_int(stream, timeline.trackIds[i], 0, RadioShared::MAX_TRACK_ID);
+            serialize_int(stream, timeline.trackTypes[i], 0, RadioShared::MAX_TRACK_TYPE);
+            serialize_int(stream, timeline.trackIndices[i], -1, RadioShared::MAX_TRACK_INDEX);
+        }
+        serialize_uint32(stream, timeline.startedAt);
+        serialize_bool(stream, timeline.exact);
+        return true;
+    }
+};
+
+// somebody has switched the station of a vehicle, everyone inside follows. The server sends it back to the sender too,
+// so if two players switch it at the same time, the order of the server decides
+class RadioVehicleStation : public Packet
+{
+    DEFINE_PACKET_TYPE(RadioVehicleStation, ePacketType::RADIO_VEHICLE_STATION, ePacketChannel::EVENT);
+
+public:
+    playerid_t senderPlayerid{};  // set by the server
+    vehicleid_t vehicleid{};
+    int32_t station = RadioShared::STATION_OFF;
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_playerid(stream, senderPlayerid);
+        serialize_vehicleid(stream, vehicleid);
+        serialize_int(stream, station, RadioShared::FIRST_STATION, RadioShared::STATION_OFF);
+        return true;
+    }
+};
+}  // namespace Packets::Radio

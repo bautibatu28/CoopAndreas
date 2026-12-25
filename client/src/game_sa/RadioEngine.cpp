@@ -1,0 +1,98 @@
+#include "stdafx.h"
+#include "RadioEngine.h"
+#include <CAEAudioHardware.h>
+
+namespace RadioEngine
+{
+SManager& GetManager()
+{ return *reinterpret_cast<SManager*>(0x8CB6F8); }
+
+int GetPlayingTrackId()
+{ return AEAudioHardware.m_streamThread.m_nPlayingTrackID; }
+
+int GetTrackCount()
+{
+    // CAETrackLoader::m_nTrackCount
+    const uintptr_t loader = static_cast<uintptr_t>(AEAudioHardware.m_streamThread.m_pMp3TrackLoader);
+    return loader ? *reinterpret_cast<int*>(loader + 0x4) : 0;
+}
+
+bool GetPlayback(SPlayback& playback)
+{
+    // GetTrackPlayTime and GetTrackLengthMs may be cut to 16 bits, that's only 32 seconds. The fields are not
+    const uintptr_t channel = reinterpret_cast<uintptr_t>(AEAudioHardware.m_streamThread.m_pStreamingChannel);
+    if (!channel)
+    {
+        return false;
+    }
+
+    static constexpr uint32_t HALF_BUFFER_SIZE = 0x60000;
+    static constexpr uint32_t BYTES_PER_SAMPLE = 4;
+
+    const uint32_t frequency = *reinterpret_cast<volatile uint32_t*>(channel + 0x3C);
+    if (frequency < 8000 || frequency > 96000)
+    {
+        return false;
+    }
+
+    // the audio thread writes them, so make sure that they belong together
+    const uint32_t stamp = *reinterpret_cast<volatile uint32_t*>(channel + 0x60088);
+    playback.state = *reinterpret_cast<volatile int32_t*>(channel + 0x60074);
+    playback.decodedMs = *reinterpret_cast<volatile int32_t*>(channel + 0x60078);
+    playback.positionMs = *reinterpret_cast<volatile int32_t*>(channel + 0x6007C);
+    if (stamp != *reinterpret_cast<volatile uint32_t*>(channel + 0x60088))
+    {
+        return false;
+    }
+
+    // CAEAudioUtility::GetCurrentTimeInMS
+    const uint32_t now = static_cast<uint32_t>(plugin::CallAndReturn<uint64_t, 0x4D9E80>());
+    playback.stamp = stamp;
+    playback.ageMs = now - stamp;
+    playback.bufferMs = static_cast<int32_t>(HALF_BUFFER_SIZE / BYTES_PER_SAMPLE * 1000ull / frequency);
+    return true;
+}
+
+bool IsPaused()
+{ return CTimer::m_UserPause || CTimer::m_CodePause; }
+
+void SetTracks(int trackId, int nextTrackId, int8_t flags)
+{
+    // CAEAudioHardware::PlayTrack
+    plugin::CallMethod<0x4D8F10, CAEAudioHardware*, int, int, int, int, int, int>(
+        &AEAudioHardware, trackId, nextTrackId, 0, flags, false, false);
+}
+
+bool QueueUp(int station, int8_t* count, eTrackType type, SSettings& settings)
+{
+    return plugin::CallMethodAndReturn<bool, 0x4EA670, SManager*, int, int8_t*, int, SSettings*>(
+        &GetManager(), station, count, type, &settings);
+}
+
+void ChooseTracks(int station)
+{ plugin::CallMethod<0x4EB180, SManager*, int>(&GetManager(), station); }
+
+bool ContinueStation(int station, bool skipTrack)
+{ return plugin::CallMethodAndReturn<bool, 0x4EAC30, SManager*, int, int>(&GetManager(), station, skipTrack); }
+
+bool IsRadioOn()
+{ return plugin::CallMethodAndReturn<bool, 0x4E8350, SManager*>(&GetManager()); }
+
+bool IsAmbienceTrackActive()
+{ return plugin::CallMethodAndReturn<bool, 0x507210, CAudioEngine*>(&AudioEngine); }
+
+bool DoesAmbienceTrackOverrideRadio()
+{ return plugin::CallMethodAndReturn<bool, 0x507270, CAudioEngine*>(&AudioEngine); }
+
+void StopAmbienceTrack()
+{ plugin::CallMethod<0x507220, CAudioEngine*, int>(&AudioEngine, false); }
+
+void ReportRetuneStop()
+{ AudioEngine.ReportFrontendAudioEvent(AE_FRONTEND_RADIO_RETUNE_STOP, 0.0f, 1.0f); }
+
+uint32_t GetPauseModeTime()
+{ return CTimer::m_snTimeInMillisecondsPauseMode; }
+
+void Retune(int station)
+{ GetManager().scriptRequest = station; }
+}  // namespace RadioEngine

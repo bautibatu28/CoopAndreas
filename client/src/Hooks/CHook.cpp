@@ -8,6 +8,7 @@
 #include "StatsHooks.h"
 #include "CrashfixHooks.h"
 #include "MissionAudioHooks.h"
+#include "RadioHooks.h"
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
 #include "CRadarSync.h"
@@ -31,6 +32,7 @@ void CHook::Init()
     CommandHooks::InjectHooks();
     CrashfixHooks::InjectHooks();
     MissionAudioHooks::InjectHooks();
+    RadioHooks::InjectHooks();
     SaveLoadHooks::InjectHooks();
     CRadarSync::InjectHooks();
     COnscreenTimerSync::InjectHooks();
