@@ -7,6 +7,7 @@
 #include <winuser.h>
 #include <CLaunchManager.h>
 #include <Debug/CImGui.h>
+#include <UI/CEmoteMenu.h>
 
 semver_t CCore::Version;
 
@@ -19,6 +20,10 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
     if (CImGui::WndProc(hWnd, message, wParam, lParam))
     {
         return TRUE;
+    }
+    if (CEmoteMenu::WndProc(message, wParam, lParam))
+    {
+        return 0;
     }
     return CallWindowProcW(prevWndProc, hWnd, message, wParam, lParam);
 }

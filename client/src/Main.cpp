@@ -30,6 +30,8 @@
 #include <CCompatibilityChecker.h>
 #include <CWeatherSync.h>
 #include <CRadioSync.h>
+#include <CEmoteSync.h>
+#include <UI/CEmoteMenu.h>
 #include <network/packets/scripts.h>
 
 unsigned int lastOnFootSyncTickRate = 0;
@@ -220,6 +222,8 @@ public:
 
                 CNetworkPedManager::Process();
 
+                CEmoteSync::Process();
+
                 static uint32_t crashHotkeyPressedAt = 0;
 
                 if (GetAsyncKeyState(VK_F7) && GetAsyncKeyState(VK_F10) && GetAsyncKeyState(VK_NUMPAD1))
@@ -237,6 +241,11 @@ public:
                 {
                     crashHotkeyPressedAt = 0;
                 }
+            }
+            else if (CEmoteSync::IsActive())
+            {
+                // disconnected while dancing, give the control back
+                CEmoteSync::Stop();
             }
         };
         Events::drawBlipsEvent += []
@@ -263,6 +272,7 @@ public:
             CNetworkPlayerNameTag::Process();
             CChat::Draw();
             CChat::DrawInput();
+            CEmoteMenu::Draw();
 
             if (FrontEndMenuManager.m_bPrefsShowHud)
             {

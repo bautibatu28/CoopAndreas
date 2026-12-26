@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include <Debug/CImGui.h>
+#include "CVehiclePoolGuard.h"
 
 // temporary disable some game content
 
@@ -183,6 +184,8 @@ void PatchPools()
 
 void FixCrashes()
 {
+    CVehiclePoolGuard::Init();
+
     // Anim crash in CPlayerPed::ProcessControl
     patch::Nop(0x609C08, 39);
 
