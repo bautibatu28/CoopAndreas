@@ -1,0 +1,339 @@
+#include "stdafx.h"
+#include "CInteractionSync.h"
+#include "CEmoteSync.h"
+#include "CServerTime.h"
+
+using Packets::Emotes::PlayerInteraction;
+
+struct SInteraction
+{
+    int id;  // it is sent over the network, never reuse it
+    const wchar_t* question;
+    int emote;         // of the one who has asked
+    int partnerEmote;  // of the other one
+    float distance;    // calculated from the skeletons, so the hands and the heads really meet
+};
+
+static const SInteraction aInteractions[] = {
+    {1, L"quiere darte un beso corto", 60, 61, 0.9f},
+    {2, L"quiere darte un beso", 62, 63, 0.9f},
+    {3, L"quiere darte un beso largo", 64, 65, 0.9f},
+    {10, L"quiere saludarte", 70, 70, 0.85f},
+    {11, L"quiere saludarte", 72, 72, 0.85f},
+    {12, L"quiere saludarte", 74, 75, 0.85f},
+    {13, L"quiere darte un abrazo", 76, 77, 0.85f},
+};
+
+static constexpr uint32_t QUESTION_LIFETIME_MS = 10000;
+static constexpr uint32_t NOTICE_LIFETIME_MS = 3500;
+static constexpr uint32_t PREPARATION_MS = 700;
+static constexpr float MAX_ASK_DISTANCE = 3.0f;
+static constexpr float MAX_MEET_DISTANCE = 4.0f;
+static constexpr float MAX_HEIGHT_DIFFERENCE = 0.7f;
+
+CInteractionSync::SQuestion CInteractionSync::ms_incoming;
+CInteractionSync::SQuestion CInteractionSync::ms_outgoing;
+CInteractionSync::SMeeting CInteractionSync::ms_meeting;
+std::wstring CInteractionSync::ms_sNotice;
+
+static const SInteraction* FindInteraction(int id)
+{
+    for (const SInteraction& interaction : aInteractions)
+    {
+        if (interaction.id == id)
+        {
+            return &interaction;
+        }
+    }
+    return nullptr;
+}
+
+static std::wstring GetPlayerName(playerid_t playerid)
+{
+    CNetworkPlayer* pNetworkPlayer = CNetworkPlayerManager::GetPlayer(playerid);
+    return pNetworkPlayer ? CUnicode::ConvertUtf8ToUtf16(pNetworkPlayer->GetName()) : L"?";
+}
+
+// a negative value - too far away, or it is impossible
+static float GetDistanceTo(CPlayerPed* pPed, CNetworkPlayer* pNetworkPlayer, float maxDistance)
+{
+    CPlayerPed* pOther = pNetworkPlayer ? pNetworkPlayer->m_pPed : nullptr;
+    if (!pPed || !pOther || !pOther->IsAlive() || pOther->m_nPedFlags.bInVehicle)
+    {
+        return -1.0f;
+    }
+
+    CVector a = pPed->GetPosition();
+    CVector b = pOther->GetPosition();
+    float distance = sqrtf((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+    return distance <= maxDistance && fabsf(a.z - b.z) <= MAX_HEIGHT_DIFFERENCE ? distance : -1.0f;
+}
+
+void CInteractionSync::Reset()
+{
+    ms_incoming = SQuestion();
+    ms_outgoing = SQuestion();
+    ms_meeting = SMeeting();
+    ms_sNotice.clear();
+}
+
+void CInteractionSync::ShowNotice(const std::wstring& text)
+{
+    ms_sNotice = text;
+    ms_nNoticeAt = GetTickCount();
+}
+
+void CInteractionSync::Ask(int interaction)
+{
+    if (!FindInteraction(interaction) || !CEmoteSync::IsAllowed() || ms_meeting.active)
+    {
+        return;
+    }
+
+    CNetworkPlayer* pNearest = nullptr;
+    float nearestDistance = 0.0f;
+    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+    {
+        float distance = GetDistanceTo(FindPlayerPed(0), pNetworkPlayer, MAX_ASK_DISTANCE);
+        if (distance >= 0.0f && (!pNearest || distance < nearestDistance))
+        {
+            pNearest = pNetworkPlayer;
+            nearestDistance = distance;
+        }
+    }
+
+    if (!pNearest)
+    {
+        ShowNotice(L"{ff9a9a}No hay nadie cerca");
+        return;
+    }
+
+    CEmoteSync::Preload(FindInteraction(interaction)->emote);
+
+    ms_outgoing.active = true;
+    ms_outgoing.playerid = pNearest->m_playerId;
+    ms_outgoing.interaction = interaction;
+    ms_outgoing.askedAt = GetTickCount();
+
+    PlayerInteraction packet{};
+    packet.targetPlayerid = pNearest->m_playerId;
+    packet.stage = PlayerInteraction::STAGE_REQUEST;
+    packet.interaction = interaction;
+    GetPacketFactory().Send(packet);
+}
+
+void CInteractionSync::Answer(bool accept)
+{
+    SQuestion question = ms_incoming;
+    ms_incoming.active = false;
+
+    PlayerInteraction packet{};
+    packet.targetPlayerid = question.playerid;
+    packet.interaction = question.interaction;
+    packet.stage = PlayerInteraction::STAGE_REFUSE;
+
+    if (accept)
+    {
+        CPlayerPed* pPed = FindPlayerPed(0);
+        CNetworkPlayer* pNetworkPlayer = CNetworkPlayerManager::GetPlayer(question.playerid);
+        float distance = GetDistanceTo(pPed, pNetworkPlayer, MAX_MEET_DISTANCE);
+        if (distance >= 0.0f && CEmoteSync::IsAllowed() && !ms_meeting.active)
+        {
+            CVector mine = pPed->GetPosition();
+            CVector other = pNetworkPlayer->m_pPed->GetPosition();
+
+            packet.stage = PlayerInteraction::STAGE_ACCEPT;
+            packet.startsAt = g_serverTime + PREPARATION_MS;
+            packet.centerX = (mine.x + other.x) / 2.0f;
+            packet.centerY = (mine.y + other.y) / 2.0f;
+            // from the one who has asked to me
+            packet.heading = distance > 0.1f ? atan2f(-(mine.x - other.x), mine.y - other.y)
+                                             : pNetworkPlayer->m_pPed->m_fCurrentRotation;
+
+            Meet(question.interaction, false, packet.startsAt, packet.centerX, packet.centerY, packet.heading);
+        }
+        else
+        {
+            ShowNotice(L"{ff9a9a}Est\u00E1 muy lejos");
+        }
+    }
+    GetPacketFactory().Send(packet);
+}
+
+void CInteractionSync::HandlePacket(const PlayerInteraction& packet)
+{
+    if (!(packet.targetPlayerid == CNetworkPlayerManager::m_localPlayerId) || !FindInteraction(packet.interaction))
+    {
+        return;
+    }
+
+    playerid_t sender = packet.senderPlayerid.value;
+
+    if (packet.stage == PlayerInteraction::STAGE_REQUEST)
+    {
+        ms_incoming.active = true;
+        ms_incoming.playerid = sender;
+        ms_incoming.interaction = packet.interaction;
+        ms_incoming.askedAt = GetTickCount();
+        CEmoteSync::Preload(FindInteraction(packet.interaction)->partnerEmote);
+        return;
+    }
+
+    if (!ms_outgoing.active || !(ms_outgoing.playerid == sender) || ms_outgoing.interaction != packet.interaction)
+    {
+        return;
+    }
+    ms_outgoing.active = false;
+
+    if (packet.stage == PlayerInteraction::STAGE_REFUSE)
+    {
+        ShowNotice(L"{ff9a9a}" + GetPlayerName(sender) + L" no quiso");
+        return;
+    }
+
+    // the other player could have sent anything, so don't go far away
+    CPlayerPed* pPed = FindPlayerPed(0);
+    if (!pPed || !CEmoteSync::IsAllowed())
+    {
+        return;
+    }
+    CVector position = pPed->GetPosition();
+    float dx = packet.centerX - position.x;
+    float dy = packet.centerY - position.y;
+    if (!(dx * dx + dy * dy < MAX_MEET_DISTANCE * MAX_MEET_DISTANCE) || !std::isfinite(packet.heading))
+    {
+        return;
+    }
+    Meet(packet.interaction, true, packet.startsAt, packet.centerX, packet.centerY, packet.heading);
+}
+
+void CInteractionSync::Meet(
+    int interaction, bool hasAsked, uint32_t startsAt, float centerX, float centerY, float heading)
+{
+    const SInteraction& info = *FindInteraction(interaction);
+
+    // the one who has asked stands behind the center and looks forward, the other one is in front of him
+    float side = (hasAsked ? -0.5f : 0.5f) * info.distance;
+    ms_meeting.active = true;
+    ms_meeting.emote = hasAsked ? info.emote : info.partnerEmote;
+    ms_meeting.startsAt = startsAt;
+    ms_meeting.lastProcessedAt = g_serverTime;
+    ms_meeting.position.x = centerX - sinf(heading) * side;
+    ms_meeting.position.y = centerY + cosf(heading) * side;
+    ms_meeting.heading =
+        hasAsked ? heading : remainderf(heading + static_cast<float>(M_PI), 2.0f * static_cast<float>(M_PI));
+}
+
+void CInteractionSync::Process()
+{
+    uint32_t now = GetTickCount();
+
+    if (ms_incoming.active && now - ms_incoming.askedAt > QUESTION_LIFETIME_MS)
+    {
+        ms_incoming.active = false;
+    }
+    if (ms_outgoing.active && now - ms_outgoing.askedAt > QUESTION_LIFETIME_MS + 1000)
+    {
+        ms_outgoing.active = false;
+        ShowNotice(L"{ff9a9a}" + GetPlayerName(ms_outgoing.playerid) + L" no contest\u00F3");
+    }
+
+    if (!ms_meeting.active)
+    {
+        return;
+    }
+
+    CPlayerPed* pPed = FindPlayerPed(0);
+    if (!pPed || !CEmoteSync::IsAllowed())
+    {
+        ms_meeting.active = false;
+        return;
+    }
+
+    // come closer smoothly
+    int32_t left = static_cast<int32_t>(ms_meeting.startsAt - g_serverTime);
+    int32_t elapsed = static_cast<int32_t>(g_serverTime - ms_meeting.lastProcessedAt);
+    ms_meeting.lastProcessedAt = g_serverTime;
+    float t = left > 0 ? std::clamp(static_cast<float>(elapsed) / (left + elapsed), 0.0f, 1.0f) : 1.0f;
+
+    CVector position = pPed->GetPosition();
+    position.x += (ms_meeting.position.x - position.x) * t;
+    position.y += (ms_meeting.position.y - position.y) * t;
+    float turn = remainderf(ms_meeting.heading - pPed->m_fCurrentRotation, 2.0f * static_cast<float>(M_PI));
+
+    pPed->SetPosn(position);
+    pPed->m_fCurrentRotation += turn * t;
+    pPed->m_fAimingRotation = pPed->m_fCurrentRotation;
+    pPed->m_vecMoveSpeed.x = 0.0f;
+    pPed->m_vecMoveSpeed.y = 0.0f;
+
+    if (left <= 0)
+    {
+        ms_meeting.active = false;
+        CEmoteSync::StartPaired(ms_meeting.emote, ms_meeting.startsAt);
+    }
+}
+
+bool CInteractionSync::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (!ms_incoming.active || message != WM_KEYDOWN || (wParam != 'Y' && wParam != 'N') || CChat::m_bInputActive ||
+        FrontEndMenuManager.m_bMenuActive || !CNetwork::m_bAuthenticated)
+    {
+        return false;
+    }
+    if ((lParam & (1 << 30)) == 0)
+    {
+        Answer(wParam == 'Y');
+    }
+    return true;
+}
+
+void CInteractionSync::Draw()
+{
+    std::vector<std::wstring> lines;
+    if (ms_incoming.active)
+    {
+        lines.push_back(L"{ffc850}" + GetPlayerName(ms_incoming.playerid) + L" {ffffff}" +
+                        FindInteraction(ms_incoming.interaction)->question);
+        lines.push_back(L"{9aff9a}Y {ffffff}Aceptar    {ff9a9a}N {ffffff}Rechazar");
+    }
+    else if (ms_outgoing.active)
+    {
+        lines.push_back(L"{ffffff}Esperando a {ffc850}" + GetPlayerName(ms_outgoing.playerid) + L"{ffffff}...");
+    }
+    else if (!ms_sNotice.empty() && GetTickCount() - ms_nNoticeAt < NOTICE_LIFETIME_MS)
+    {
+        lines.push_back(ms_sNotice);
+    }
+
+    if (lines.empty() || CCutsceneMgr::ms_running)
+    {
+        return;
+    }
+
+    int width = 0;
+    for (const std::wstring& line : lines)
+    {
+        int lineWidth = 0;
+        for (const CTextSegment& segment : CDXFont::ParseColorSegments(line, 0))
+        {
+            lineWidth += CDXFont::GetTextWidth(segment.text + L".");  // the spaces at the end are not measured
+        }
+        width = std::max(width, lineWidth);
+    }
+
+    const int lineHeight = CDXFont::m_fFontSize + 6;
+    const int padding = CDXFont::m_fFontSize;
+    const int height = lineHeight * static_cast<int>(lines.size()) + padding;
+    const int x = (RsGlobal.maximumWidth - width) / 2 - padding;
+    const int y = RsGlobal.maximumHeight / 5;
+
+    CSprite2d::DrawRect(CRect(static_cast<float>(x), static_cast<float>(y),
+                            static_cast<float>(x + width + padding * 2), static_cast<float>(y + height)),
+        CRGBA(0, 0, 0, 170));
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        CDXFont::Draw(x + padding, y + padding / 2 + lineHeight * static_cast<int>(i), lines[i],
+            D3DCOLOR_ARGB(255, 255, 255, 255));
+    }
+}

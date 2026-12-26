@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CNetworkPed.h"
+#include "CChaosSync.h"
 #include <CTaskSimpleCarSetPedInAsPassenger.h>
 #include <CCarEnterExit.h>
 #include <CTaskSimpleCarSetPedOut.h>
@@ -36,6 +37,8 @@ CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector p
         }
     }
 
+    CChaosSync::ms_bCreatingNetworkPed = true;
+
     if (pedType == PED_TYPE_COP)
     {
         m_pPed = new CCopPed((eCopType)modelId);
@@ -48,6 +51,8 @@ CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector p
     {
         m_pPed = new CCivilianPed(pedType, modelId);
     }
+
+    CChaosSync::ms_bCreatingNetworkPed = false;
 
     assert(m_pPed && "could not allocate a slot for a new network ped, ped pool limit reached");
     

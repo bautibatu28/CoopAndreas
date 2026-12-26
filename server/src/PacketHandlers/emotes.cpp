@@ -7,3 +7,17 @@ PACKET_HANDLER(ePacketType::PLAYER_EMOTE, Packets::Emotes::PlayerEmote* pPlayerE
     pPlayerEmote->senderPlayerid = pNetworkPlayer->m_playerId;
     GetPacketFactory().SendToAll(*pPlayerEmote, pNetworkPlayer);
 }
+
+PACKET_HANDLER(ePacketType::PLAYER_SKIN, Packets::Emotes::PlayerSkin* pPlayerSkin, CNetworkPlayer* pNetworkPlayer)
+{
+    pPlayerSkin->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pPlayerSkin, pNetworkPlayer);
+}
+
+// everyone gets it, only the target pays attention
+PACKET_HANDLER(ePacketType::PLAYER_INTERACTION, Packets::Emotes::PlayerInteraction* pPlayerInteraction,
+    CNetworkPlayer* pNetworkPlayer)
+{
+    pPlayerInteraction->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pPlayerInteraction, pNetworkPlayer);
+}

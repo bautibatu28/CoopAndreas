@@ -9,6 +9,10 @@
 #include "CrashfixHooks.h"
 #include "MissionAudioHooks.h"
 #include "RadioHooks.h"
+#include "../CFirstPerson.h"
+#include "../CIntoxication.h"
+#include "../CSkinSync.h"
+#include "../CChaosSync.h"
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
 #include "CRadarSync.h"
@@ -33,6 +37,10 @@ void CHook::Init()
     CrashfixHooks::InjectHooks();
     MissionAudioHooks::InjectHooks();
     RadioHooks::InjectHooks();
+    CFirstPerson::Init();
+    CIntoxication::Init();
+    CSkinSync::Init();
+    CChaosSync::Init();
     SaveLoadHooks::InjectHooks();
     CRadarSync::InjectHooks();
     COnscreenTimerSync::InjectHooks();

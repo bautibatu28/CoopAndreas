@@ -8,6 +8,10 @@
 #include <CMoonSync.h>
 #include <CRadioSync.h>
 #include <CEmoteSync.h>
+#include <CIntoxication.h>
+#include <CInteractionSync.h>
+#include <CSkinSync.h>
+#include <CChaosSync.h>
 #include <game_sa/CTagManager.h>
 
 PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* pPlayerConnected)
@@ -15,6 +19,7 @@ PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* 
     CNetworkPlayer* pNetworkPlayer =
         new CNetworkPlayer(pPlayerConnected->payload.GetPlayerId(), CVector(2246.506f, -1259.552f, 23.9531f));
     CNetworkPlayerManager::Add(pNetworkPlayer);
+    CChaosSync::OnPlayerConnected();
 
     strcpy_s(pNetworkPlayer->m_Name, pPlayerConnected->payload.name);
 
@@ -80,6 +85,10 @@ PACKET_HANDLER(ePacketType::PLAYER_HANDSHAKE, Packets::System::PlayerHandshake* 
     CNetworkObjectManager::ResetIdAllocator();
     CRadioSync::Reset();
     CEmoteSync::Reset();
+    CIntoxication::Reset();
+    CInteractionSync::Reset();
+    CSkinSync::Reset();
+    CChaosSync::Reset();
 
     CNetwork::m_bAuthenticated = true;
     CPatch::RevertTemporaryPatches();

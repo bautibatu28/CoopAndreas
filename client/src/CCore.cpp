@@ -8,6 +8,8 @@
 #include <CLaunchManager.h>
 #include <Debug/CImGui.h>
 #include <UI/CEmoteMenu.h>
+#include <CFirstPerson.h>
+#include <CInteractionSync.h>
 
 semver_t CCore::Version;
 
@@ -21,7 +23,8 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
     {
         return TRUE;
     }
-    if (CEmoteMenu::WndProc(message, wParam, lParam))
+    if (CInteractionSync::WndProc(message, wParam, lParam) || CEmoteMenu::WndProc(message, wParam, lParam) ||
+        CFirstPerson::WndProc(message, wParam, lParam))
     {
         return 0;
     }

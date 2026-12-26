@@ -31,6 +31,11 @@
 #include <CWeatherSync.h>
 #include <CRadioSync.h>
 #include <CEmoteSync.h>
+#include <CFirstPerson.h>
+#include <CIntoxication.h>
+#include <CInteractionSync.h>
+#include <CSkinSync.h>
+#include <CChaosSync.h>
 #include <UI/CEmoteMenu.h>
 #include <network/packets/scripts.h>
 
@@ -91,6 +96,7 @@ public:
             CEntryExitTransitionSync::Process();
             CDiscordRPCMgr::Update();
             CDebugVehicleSpawner::Process();
+            CIntoxication::Process();
 
             if (/*CNetwork::m_bConnected*/ CNetwork::m_bAuthenticated)
             {
@@ -222,7 +228,11 @@ public:
 
                 CNetworkPedManager::Process();
 
+                CInteractionSync::Process();
                 CEmoteSync::Process();
+                CSkinSync::Process();
+                CChaosSync::Process();
+                CFirstPerson::Process();
 
                 static uint32_t crashHotkeyPressedAt = 0;
 
@@ -268,11 +278,16 @@ public:
                 CEntryExitMarkerSync::Send();
             }*/
 
+            CIntoxication::Draw();
             CNetworkCheckpoint::Process();
             CNetworkPlayerNameTag::Process();
             CChat::Draw();
             CChat::DrawInput();
             CEmoteMenu::Draw();
+            if (CNetwork::m_bAuthenticated)
+            {
+                CInteractionSync::Draw();
+            }
 
             if (FrontEndMenuManager.m_bPrefsShowHud)
             {
