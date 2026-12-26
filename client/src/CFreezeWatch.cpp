@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CFreezeWatch.h"
+#include "CModLog.h"
 #include <Psapi.h>
 
 static constexpr DWORD FROZEN_AFTER_MS = 12000;  // loading a save takes a few seconds too
@@ -74,12 +75,14 @@ void CFreezeWatch::Report(DWORD frozenFor)
         Sleep(SAMPLE_INTERVAL_MS);
     }
 
-    CreateDirectoryA("CoopAndreas_crashes", nullptr);
+    CreateDirectoryA((CModLog::GetGameDir() + "CoopAndreas_crashes").c_str(), nullptr);
     SYSTEMTIME time;
     GetLocalTime(&time);
-    char fileName[MAX_PATH];
-    sprintf_s(fileName, "CoopAndreas_crashes\\freeze_%04d-%02d-%02d_%02d-%02d-%02d.log", time.wYear, time.wMonth, time.wDay,
-        time.wHour, time.wMinute, time.wSecond);
+    char fileName[MAX_PATH + 64];
+    sprintf_s(fileName, "%sCoopAndreas_crashes\\freeze_%04d-%02d-%02d_%02d-%02d-%02d.log",
+        CModLog::GetGameDir().c_str(), time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
+    CModLog::Write("SE TRABO EL JUEGO: no responde hace %u segundos. El detalle queda en %s",
+        static_cast<unsigned int>(frozenFor / 1000), fileName);
     FILE* file = fopen(fileName, "w");
     if (!file)
     {
@@ -143,6 +146,10 @@ DWORD WINAPI CFreezeWatch::Watch(LPVOID)
         if (SendMessageTimeoutW(ms_hWindow, WM_NULL, 0, 0, SMTO_NORMAL, 1000, &result))
         {
             aliveAt = GetTickCount();
+            if (isReported)
+            {
+                CModLog::Write("El juego volvio a responder");
+            }
             isReported = false;
         }
         else if (!isReported && GetTickCount() - aliveAt >= FROZEN_AFTER_MS)

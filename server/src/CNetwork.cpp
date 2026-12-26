@@ -2,6 +2,7 @@
 #include "CRTTBroadcastManager.h"
 #include "CRadioStationManager.h"
 #include "CPacketFactory.h"
+#include "CServerLog.h"
 #include "logger.h"
 #include "network/packet.h"
 #include "network/packets/system.h"
@@ -35,6 +36,7 @@ bool CNetwork::Init(unsigned short port)
     }
 
     printf("[!] : Server started on port %d\n", port);
+    CServerLog::Write("---- Server abierto en el puerto %d, version %s", port, COOPANDREAS_VERSION);
 
     ENetEvent eNetEvent{};
     while (true)  // waiting for event
@@ -124,10 +126,23 @@ void CNetwork::HandlePlayerDisconnected(ENetEvent& event)
 
     Packets::System::PlayerDisconnected playerDisconnected{};
     playerDisconnected.payload.SetPlayerId(pNetworkPlayer->m_playerId);
-    playerDisconnected.payload.reason = Packets::System::PlayerDisconnected::DISCONNECTION_REASON_NOTHING;
+    if (event.data == Packets::System::PlayerDisconnected::GOODBYE_CRASH)
+    {
+        playerDisconnected.payload.reason = Packets::System::PlayerDisconnected::DISCONNECTION_REASON_CRASHED;
+        CServerLog::Write("CRASH: a %s se le cerro el juego por un error", pNetworkPlayer->m_Name);
+    }
+    else if (event.data == Packets::System::PlayerDisconnected::GOODBYE_QUIT)
+    {
+        playerDisconnected.payload.reason = Packets::System::PlayerDisconnected::DISCONNECTION_REASON_NOTHING;
+        CServerLog::Write("%s se fue", pNetworkPlayer->m_Name);
+    }
+    else
+    {
+        playerDisconnected.payload.reason = Packets::System::PlayerDisconnected::DISCONNECTION_REASON_CONNECTION_LOST;
+        CServerLog::Write("Se perdio la conexion con %s (internet, se le trabo o lo cerro a la fuerza)",
+            pNetworkPlayer->m_Name);
+    }
     GetPacketFactory().SendToAll(playerDisconnected);
-
-    printf("[Game] : %s Disconnected.\n", to_string(pNetworkPlayer->m_playerId).c_str());
 
     CNetworkPlayerManager::AssignHostToFirstPlayer();
 }
@@ -164,6 +179,8 @@ void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::Playe
         playerDisconnected.payload.version = packedVersion;
         GetPacketFactory().SendPacketNoAuth_ENet(playerDisconnected, pENetPeer);
         enet_peer_disconnect_later(pENetPeer, packedVersion);
+        CServerLog::Write("%s no pudo entrar: tiene el mod %s y el server es %s", playerConnected.payload.name, buffer,
+            COOPANDREAS_VERSION);
         return;
     }
 
@@ -173,6 +190,7 @@ void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::Playe
     CNetworkPlayerManager::Add(pNewNetworkPlayer);
 
     logger::info("playerid %s name %s version %s", to_string(newPlayerId).c_str(), playerConnected.payload.name, buffer);
+    CServerLog::Write("%s entro (mod %s)", playerConnected.payload.name, buffer);
 
     // Send the NEW player TO OLD players
     playerConnected.payload.SetPlayerId(newPlayerId);

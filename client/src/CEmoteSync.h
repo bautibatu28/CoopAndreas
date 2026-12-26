@@ -41,6 +41,7 @@ public:
 
     static void Start(int emote);
     static void Stop();
+    static void PutAwayItem();
 
     // a part of something that two players do together, it is started immediately
     static void StartPaired(int emote, uint32_t startedAt);

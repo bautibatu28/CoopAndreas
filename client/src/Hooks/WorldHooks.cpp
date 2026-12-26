@@ -277,6 +277,19 @@ static void __declspec(naked) CGarage__Update_Hook()
         }
     }
 }
+// Another mod may have replaced the code around the call. SilentPatch does it in CPed::DropEntityThatThisPedIsHolding
+// (0x5E03D4), and a call written over it became an endless loop: the game froze when anybody dropped the thing he was holding
+static void RedirectCallsIfPresent(const std::vector<int>& addresses, void* func)
+{
+    for (int address : addresses)
+    {
+        if (patch::GetUChar(address) == 0xE8)
+        {
+            patch::RedirectCall(address, func);
+        }
+    }
+}
+
 void WorldHooks::InjectHooks()
 {
     patch::RedirectCall(0x5775D2, CRadar__SetCoordBlip_Hook_Waypoint);
@@ -306,7 +319,7 @@ void WorldHooks::InjectHooks()
         0x556169, 0x592FAE, 0x5936E6, 0x5A3775, 0x5B16AD, 0x5B5348, 0x5D2D10, 0x5D2E2E, 0x5D4B1D, 0x5D5125, 0x5E4471,
         0x612A10, 0x6136B7, 0x6138DF, 0x615868, 0x61B059, 0x61B09B, 0x61B117, 0x61B174, 0x61B20E, 0x61B264, 0x6A8BBE,
         0x6A9BE2, 0x6C685D, 0x6CD40E, 0x6CD71D, 0x6E44E0, 0x6EADF9, 0x6F2503, 0x6F3C8C, 0x6F784B, 0x717E7F, 0x717F3E};
-    patch::RedirectCall(
+    RedirectCallsIfPresent(
         std::vector<int>(CWorld__Add_Addresses, CWorld__Add_Addresses + sizeof(CWorld__Add_Addresses) / 4),
         CWorld__Add_Hook);
 
@@ -324,7 +337,7 @@ void WorldHooks::InjectHooks()
         0x5E03DC, 0x5E86AF, 0x6094FC, 0x610F26, 0x612305, 0x612F1A, 0x615EA6, 0x615F2D, 0x616404, 0x61AEE3, 0x61AF07,
         0x6C7B9A, 0x6CCCB2, 0x6D22D7, 0x6E3E7D, 0x6E3FFD, 0x6E4120, 0x6E51B4, 0x6F5DD7, 0x6F6A7B, 0x6F6B31, 0x6F7ACA,
         0x717897, 0x738AFF, 0x73997A, 0x739A17, 0x739AD0};
-    patch::RedirectCall(
+    RedirectCallsIfPresent(
         std::vector<int>(CWorld__Remove_Addresses, CWorld__Remove_Addresses + sizeof(CWorld__Remove_Addresses) / 4),
         CWorld__Remove_Hook);
 

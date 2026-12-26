@@ -97,8 +97,14 @@ public:
     {
         DISCONNECTION_REASON_NOTHING = 0,           // >=v0.3.0-alpha
         DISCONNECTION_REASON_VERSION_MISMATCH = 1,  // MUST be 1 (thx EOS)
-        DISCONNECTION_REASON_NAME_TAKEN
+        DISCONNECTION_REASON_NAME_TAKEN,
+        DISCONNECTION_REASON_CRASHED,
+        DISCONNECTION_REASON_CONNECTION_LOST
     };
+
+    // sent as the data of the ENet disconnection, it is 0 when nobody has said goodbye
+    static constexpr uint32_t GOODBYE_QUIT = 1;
+    static constexpr uint32_t GOODBYE_CRASH = 2;
 
     struct Payload
     {

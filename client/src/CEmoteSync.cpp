@@ -2,6 +2,7 @@
 #include "CEmoteSync.h"
 #include "CServerTime.h"
 #include "CIntoxication.h"
+#include "CModLog.h"
 #include <CTaskSimpleRunNamedAnim.h>
 #include <CObject.h>
 #include <FxManager_c.h>
@@ -165,6 +166,19 @@ static bool IsPlaying(CPlayerPed* pPed, const SEmote& emote)
     return pTask && _stricmp(pTask->m_animName, emote.animName) == 0;
 }
 
+// The task of the game stays forever with nothing in the hand after the thing is dropped. While it is there the weapon isn't
+// drawn, nothing else can be held and the skin can't be changed
+static void RemoveEmptyHoldTask(CPlayerPed* pPed)
+{
+    CTask* pTask = GetHoldTask(pPed);
+    if (!pTask || pPed->GetEntityThatThisPedIsHolding())
+    {
+        return;
+    }
+    pTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);  // stop the animation too
+    pPed->m_pIntelligence->m_TaskMgr.SetTaskSecondary(nullptr, TASK_SECONDARY_PARTIAL_ANIM);
+}
+
 static void ClearEmoteTask(CPlayerPed* pPed)
 {
     if (GetEmoteTask(pPed))
@@ -175,17 +189,43 @@ static void ClearEmoteTask(CPlayerPed* pPed)
     {
         pPed->DropEntityThatThisPedIsHolding(true);  // and delete it
     }
+    RemoveEmptyHoldTask(pPed);
 }
 
+// The game attaches the smoke to the head by a pointer into the model of the ped, and it is left dangling when the model is
+// changed while the smoke is still there. So the smoke only starts at the head and it is free afterwards
 static void ExhaleSmoke(CPlayerPed* pPed)
 {
-    auto pFrame = static_cast<RwFrame*>(pPed->m_pRwClump->object.parent);
-    RwMatrix* pMatrix = &pFrame->modelling;
-    RwV3d offset = {0.0f, 0.1f, 0.0f};
-    static char fxName[] = "exhale";
-    if (FxSystem_c* pFx = g_fxMan.CreateFxSystem(fxName, &offset, pMatrix, false))
+    static constexpr int BONE_ID_HEAD = 5;
+    static constexpr float MAX_HEAD_DISTANCE = 3.0f;
+
+    RpHAnimHierarchy* pHierarchy = pPed->m_pRwClump ? GetAnimHierarchyFromSkinClump(pPed->m_pRwClump) : nullptr;
+    int index = pHierarchy ? RpHAnimIDGetIndex(pHierarchy, BONE_ID_HEAD) : -1;
+    if (index < 0)
     {
-        pFx->AttachToBone(pPed, 5);  // head
+        return;
+    }
+
+    RwV3d head{};
+    pPed->GetBonePosition(head, BONE_ID_HEAD, true);  // it updates the bones if they are old
+
+    RwMatrix matrix = RpHAnimHierarchyGetMatrixArray(pHierarchy)[index];
+    matrix.flags = 0;
+    matrix.pos.x += matrix.up.x * 0.1f;
+    matrix.pos.y += matrix.up.y * 0.1f;
+    matrix.pos.z += matrix.up.z * 0.1f;
+
+    // the bones aren't ready if the ped has never been drawn, it is false for NaN too
+    CVector distance = CVector(matrix.pos.x, matrix.pos.y, matrix.pos.z) - pPed->GetPosition();
+    if (!(distance.Magnitude() < MAX_HEAD_DISTANCE))
+    {
+        return;
+    }
+
+    static char fxName[] = "exhale";
+    RwMatrix* pNoParent = nullptr;
+    if (FxSystem_c* pFx = g_fxMan.CreateFxSystem(fxName, &matrix, pNoParent, false))
+    {
         pFx->PlayAndKill();
     }
 }
@@ -199,12 +239,15 @@ static bool Play(CPlayerPed* pPed, const SEmote& emote)
 
     if (emote.itemModel != 0)
     {
-        if (!LoadItemModel(emote.itemModel) ||
-            (pPed->m_pIntelligence->m_TaskMgr.m_aSecondaryTasks[TASK_SECONDARY_PARTIAL_ANIM] && !GetHeldItem(pPed)))
+        if (!LoadItemModel(emote.itemModel))
         {
             return false;
         }
         ClearEmoteTask(pPed);
+        if (pPed->m_pIntelligence->m_TaskMgr.m_aSecondaryTasks[TASK_SECONDARY_PARTIAL_ANIM])
+        {
+            return false;  // the hands are busy with something of the game
+        }
         pPed->GiveObjectToPedToHold(emote.itemModel, true);
         return GetHeldItem(pPed) == emote.itemModel;
     }
@@ -395,6 +438,15 @@ void CEmoteSync::Stop()
     }
 }
 
+void CEmoteSync::PutAwayItem()
+{
+    const SEmote* pEmote = FindEmote(ms_nEmote);
+    if (pEmote && pEmote->itemModel != 0)
+    {
+        Stop();
+    }
+}
+
 void CEmoteSync::Finish(CPlayerPed* pPed)
 {
     if (!IsActive())
@@ -402,6 +454,7 @@ void CEmoteSync::Finish(CPlayerPed* pPed)
         return;
     }
 
+    CModLog::Note("este jugador termino la accion %d", ms_nEmote);
     ms_nEmote = EMOTE_NONE;
     ms_bWeaponPutAway = false;
     if (pPed->m_pIntelligence)
@@ -455,6 +508,7 @@ void CEmoteSync::ProcessLocal()
             ms_item = SItemUse();
             ms_item.nextAt = now + FIRST_ITEM_USE_DELAY_MS;
             Send(ms_nEmote);
+            CModLog::Note("este jugador empezo la accion %d (skin %d)", ms_nEmote, pPed->m_nModelIndex);
         }
     }
 
@@ -560,6 +614,7 @@ void CEmoteSync::ProcessRemote()
 
         if (!pNetworkPlayer || remote.emote == EMOTE_NONE || now - remote.heardAt > TIMEOUT_MS)
         {
+            CModLog::Note("el jugador %d termino la accion", static_cast<int>(remote.playerid.value()));
             if (pPed && pPed->m_pIntelligence)
             {
                 ClearEmoteTask(pPed);
@@ -616,6 +671,8 @@ void CEmoteSync::ProcessRemote()
         {
             remote.startedAt = now;
             remote.waitingSince = now;
+            CModLog::Note("el jugador %d empezo la accion %d (skin %d)", static_cast<int>(remote.playerid.value()), remote.emote,
+                pPed->m_nModelIndex);
         }
     }
 }

@@ -12,6 +12,7 @@
 #include <CInteractionSync.h>
 #include <CSkinSync.h>
 #include <CChaosSync.h>
+#include <CModLog.h>
 #include <game_sa/CTagManager.h>
 
 PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* pPlayerConnected)
@@ -22,6 +23,8 @@ PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* 
     CChaosSync::OnPlayerConnected();
 
     strcpy_s(pNetworkPlayer->m_Name, pPlayerConnected->payload.name);
+    CModLog::Write("%s %s", pNetworkPlayer->m_Name,
+        pPlayerConnected->payload.isAlreadyConnected ? "ya estaba en la partida" : "entro a la partida");
 
     pNetworkPlayer->m_bHasBeenConnectedBeforeMe = pPlayerConnected->payload.isAlreadyConnected;
 
@@ -53,7 +56,9 @@ PACKET_HANDLER(ePacketType::PLAYER_DISCONNECTED, Packets::System::PlayerDisconne
             semver_to_string(&expected, buffer, sizeof buffer);
             buffer[22] = '\0';
             CChat::AddMessage(
-                "{63c7e8}[Network] {e8b86d}Version mismatch, server: %s client: %s", buffer, COOPANDREAS_VERSION);
+                "{63c7e8}[Network] {f07878}Tu mod es %s y el server es %s. Actualizalo.", COOPANDREAS_VERSION, buffer);
+            CModLog::Write("No se pudo entrar: tu mod es %s y el server es %s, tienen que ser iguales",
+                COOPANDREAS_VERSION, buffer);
         }
         else if (pPlayerDisconnected->payload.reason ==
                  Packets::System::PlayerDisconnected::DISCONNECTION_REASON_NAME_TAKEN)
@@ -67,7 +72,22 @@ PACKET_HANDLER(ePacketType::PLAYER_DISCONNECTED, Packets::System::PlayerDisconne
     CNetworkPlayer* player = CNetworkPlayerManager::GetPlayer(pPlayerDisconnected->payload.GetPlayerId());
     if (player != nullptr)
     {
-        CChat::AddMessage("{c7a6ff}[Player] {d6dce8}" + std::string(player->GetName()) + " disconnected");
+        const std::string name = player->GetName();
+        switch (pPlayerDisconnected->payload.reason)
+        {
+            case Packets::System::PlayerDisconnected::DISCONNECTION_REASON_CRASHED:
+                CChat::AddMessage("{c7a6ff}[Player] {f07878}A " + name + " se le cerr\xC3\xB3 el juego por un error");
+                CModLog::Write("A %s se le cerro el juego por un error", name.c_str());
+                break;
+            case Packets::System::PlayerDisconnected::DISCONNECTION_REASON_CONNECTION_LOST:
+                CChat::AddMessage("{c7a6ff}[Player] {e8b86d}Se perdi\xC3\xB3 la conexi\xC3\xB3n con " + name);
+                CModLog::Write("Se perdio la conexion con %s (internet, se le trabo o lo cerro a la fuerza)", name.c_str());
+                break;
+            default:
+                CChat::AddMessage("{c7a6ff}[Player] {d6dce8}" + name + " disconnected");
+                CModLog::Write("%s se fue de la partida", name.c_str());
+                break;
+        }
         CNetworkPlayerManager::Remove(player);
         delete player;
     }
@@ -93,6 +113,14 @@ PACKET_HANDLER(ePacketType::PLAYER_HANDSHAKE, Packets::System::PlayerHandshake* 
     CNetwork::m_bAuthenticated = true;
     CPatch::RevertTemporaryPatches();
     logger::info("Authenticated, playerid %s", to_string(pPlayerHandshake->yourid).c_str());
+
+    CModLog::Write("Conectado al server %s:%d como %s", CNetwork::m_IpAddress, CNetwork::m_nPort, CLocalPlayer::m_Name);
+    static bool isWarningShown = false;
+    if (CModLog::WasClosedBadly() && !isWarningShown)
+    {
+        isWarningShown = true;
+        CChat::AddMessage("{e8b86d}La vez anterior el juego no se cerr\xC3\xB3 bien. Mir\xC3\xA1 CoopAndreas_log.txt");
+    }
 }
 
 PACKET_HANDLER(ePacketType::RTT_BROADCAST, Packets::System::RTTBroadcast* pRTTBroadcast)
@@ -128,6 +156,7 @@ PACKET_HANDLER(ePacketType::PLAYER_ASSIGN_HOST, Packets::System::PlayerAssignHos
         COnscreenTimerSync::ClearNetworkEntries();
         COnscreenTimerSync::SendState();
         CChat::AddMessage("{c7a6ff}[Player] {d6dce8}You are the host now");
+        CModLog::Write("Ahora sos el anfitrion");
         return;
     }
 

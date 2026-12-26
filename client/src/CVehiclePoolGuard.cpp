@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CVehiclePoolGuard.h"
+#include "CModLog.h"
 #include <intrin.h>
 
 static constexpr int MAX_REPORTS = 20;
@@ -36,7 +37,7 @@ static void Report(const char* what, uintptr_t value, const uintptr_t* stack)
     }
     reports++;
 
-    FILE* file = fopen("CoopAndreas_vehicle_pool.log", "a");
+    FILE* file = fopen((CModLog::GetGameDir() + "CoopAndreas_vehicle_pool.log").c_str(), "a");
     if (!file)
     {
         return;

@@ -7,6 +7,7 @@
 
 void CNetwork::Start()
 {
+    m_nGoodbye = Packets::System::PlayerDisconnected::GOODBYE_QUIT;
     m_networkThread.ClearQueues();
     m_networkThread.Start(InitAsync);
 }
@@ -122,7 +123,7 @@ DWORD WINAPI CNetwork::InitAsync(LPVOID)
 
     if (m_pPeer != nullptr)
     {
-        enet_peer_disconnect_now(m_pPeer, 0);
+        enet_peer_disconnect_now(m_pPeer, m_nGoodbye);
     }
     if (m_pENetHost != nullptr)
     {
@@ -191,13 +192,14 @@ void CNetwork::DisconnectOnCrash()
 {
     m_bConnected = false;
     m_bAuthenticated = false;
+    m_nGoodbye = Packets::System::PlayerDisconnected::GOODBYE_CRASH;
 
     // crashed on the network thread itself, it wont reach its cleanup, so disconnect from here
     if (m_networkThread.IsCurrentThread())
     {
         if (m_pPeer != nullptr && m_pENetHost != nullptr)
         {
-            enet_peer_disconnect_now(m_pPeer, 0);
+            enet_peer_disconnect_now(m_pPeer, m_nGoodbye);
         }
         return;
     }

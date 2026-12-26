@@ -1,6 +1,7 @@
 #pragma once
 #include "CNetworkThread.h"
 #include "network/packet.h"
+#include "network/packets/system.h"
 #include <cstddef>
 #include <atomic>
 
@@ -43,6 +44,7 @@ public:
 
 private:
     inline static std::atomic<bool> m_bHandshakePending = false;
+    inline static std::atomic<uint32_t> m_nGoodbye = Packets::System::PlayerDisconnected::GOODBYE_QUIT;
     inline static std::atomic<uint32_t> m_nSentPackets = 0;
     inline static std::atomic<uint32_t> m_nReceivedPackets = 0;
     inline static std::atomic<uint32_t> m_nRTT = 0;

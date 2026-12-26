@@ -36,6 +36,7 @@
 #include <CInteractionSync.h>
 #include <CSkinSync.h>
 #include <CChaosSync.h>
+#include <CModLog.h>
 #include <UI/CEmoteMenu.h>
 #include <network/packets/scripts.h>
 
@@ -88,6 +89,7 @@ public:
             {
                 bBeenConnected = false;
                 CChat::AddMessage("{d6dce8}[Network] Disconnected from the server.");
+                CModLog::Write("Desconectado del server");
             }
         };
         Events::gameProcessEvent += []

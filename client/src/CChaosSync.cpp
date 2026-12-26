@@ -243,12 +243,33 @@ void CChaosSync::OnPlayerConnected()
     }
 }
 
+// CTimeCycle::Initialise reads the sky with sscanf, Rainbomizer takes this call if it has to be random
+static bool IsSkyRandom()
+{
+    static const bool isRandom = injector::GetBranchDestination(0x5BBCE2).as_int() != 0x8220AD;
+    return isRandom;
+}
+
+// The weather which Rainbomizer has chosen before is kept in the save, and it would never change again. Without it, only the
+// missions force the weather
+static void ReleaseWeather()
+{
+    if (!IsSkyRandom() && !CTheScripts::IsPlayerOnAMission() && !CCutsceneMgr::ms_running &&
+        CWeather::ForcedWeatherType >= 0)
+    {
+        CWeather::ForcedWeatherType = -1;
+    }
+}
+
 void CChaosSync::ProcessHost(uint32_t now)
 {
-    auto pFarClip = reinterpret_cast<int16_t*>(FAR_CLIP_ADDRESS);
-    for (int i = 0; i < FAR_CLIP_COUNT; i++)
+    if (IsSkyRandom())
     {
-        pFarClip[i] = std::max(pFarClip[i], MIN_FAR_CLIP);
+        auto pFarClip = reinterpret_cast<int16_t*>(FAR_CLIP_ADDRESS);
+        for (int i = 0; i < FAR_CLIP_COUNT; i++)
+        {
+            pFarClip[i] = std::max(pFarClip[i], MIN_FAR_CLIP);
+        }
     }
 
     // look at one chunk at a time, it takes less than a second to go through all of them
@@ -337,9 +358,13 @@ void CChaosSync::Process()
     {
         ProcessClient();
     }
-    else if (IsRainbomizerLoaded())
+    else
     {
-        ProcessHost(GetTickCount());
+        ReleaseWeather();
+        if (IsRainbomizerLoaded())
+        {
+            ProcessHost(GetTickCount());
+        }
     }
 }
 

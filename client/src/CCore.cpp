@@ -10,6 +10,7 @@
 #include <UI/CEmoteMenu.h>
 #include <CFirstPerson.h>
 #include <CFreezeWatch.h>
+#include <CModLog.h>
 #include <CInteractionSync.h>
 
 semver_t CCore::Version;
@@ -58,6 +59,7 @@ void WinMain_AfterWindowInit()
 void CCore::Init()
 {
     CCrashLog::ms_lpPreviousFilter = SetUnhandledExceptionFilter(CCrashLog::ExceptionHandler);
+    CModLog::Init();
 
     LPTSTR cmd = GetCommandLine();
     if (strstr(cmd, "--coopd0") != nullptr)
@@ -103,6 +105,7 @@ void CCore::Init()
         // disconnect from server
         CDiscordRPC::Destroy();
         CNetwork::Disconnect();
+        CModLog::HandleShutdown();
     };
     semver_parse(COOPANDREAS_VERSION, &CCore::Version);
 }

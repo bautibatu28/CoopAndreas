@@ -9,6 +9,7 @@
 #include "../resources.h"
 #include <Psapi.h>
 #include <CCrashReporter.h>
+#include <CModLog.h>
 #pragma comment(lib, "Version.lib")
 #pragma comment(lib, "dbghelp.lib")
 
@@ -288,6 +289,13 @@ LONG __stdcall CCrashLog::ExceptionHandler(_EXCEPTION_POINTERS* exceptionInfo) {
 
     WriteExceptionText(exceptionInfo);
 
+    static char explanation[256];
+    CModLog::ExplainCrash(explanation, sizeof(explanation), moduleName);
+    WriteDumpf("\r\nEn criollo: %s", explanation);
+
+    // now, in case that something below fails too
+    CModLog::Write("SE CERRO EL JUEGO POR UN ERROR: %s", explanation);
+
     WriteDumpf("\r\n\r\n");
 
     WriteDumpf("Register dump:\r\n");
@@ -393,6 +401,12 @@ LONG __stdcall CCrashLog::ExceptionHandler(_EXCEPTION_POINTERS* exceptionInfo) {
 
 
     WriteDumpf("\r\n");
+    static char notes[4096];
+    if (CModLog::GetNotes(notes, sizeof(notes)) != 0)
+    {
+        WriteDumpf("Lo ultimo que paso:\r\n");
+        WriteDumpf("%s\r\n", notes);
+    }
     WriteDumpf("Active scripts:\r\n");
     for (auto* script = CTheScripts::pActiveScripts; script; script = script->m_pNext) 
     {
@@ -478,10 +492,10 @@ LONG __stdcall CCrashLog::ExceptionHandler(_EXCEPTION_POINTERS* exceptionInfo) {
     }
 
 
-    CreateDirectoryA("CoopAndreas_crashes", NULL);
+    CreateDirectoryA((CModLog::GetGameDir() + "CoopAndreas_crashes").c_str(), NULL);
 
-    char filename[260];
-    sprintf_s(filename, "CoopAndreas_crashes\\%04d-%02d-%02d_%02d-%02d-%02d.log",
+    char filename[260 + 64];
+    sprintf_s(filename, "%sCoopAndreas_crashes\\%04d-%02d-%02d_%02d-%02d-%02d.log", CModLog::GetGameDir().c_str(),
         CCrashLog::ms_exceptionTime.tm_year + 1900, CCrashLog::ms_exceptionTime.tm_mon + 1, CCrashLog::ms_exceptionTime.tm_mday,
         CCrashLog::ms_exceptionTime.tm_hour, CCrashLog::ms_exceptionTime.tm_min, CCrashLog::ms_exceptionTime.tm_sec);
 
@@ -491,6 +505,7 @@ LONG __stdcall CCrashLog::ExceptionHandler(_EXCEPTION_POINTERS* exceptionInfo) {
         WriteFile(hFile, ms_szCrashMessage, strlen(ms_szCrashMessage), NULL, NULL);
         CloseHandle(hFile);
         ms_bSuccessSavedLog = true;
+        CModLog::Write("El detalle quedo en %s", filename);
     }
 
     HMODULE instance = GetModuleHandle("CoopAndreasSA.dll");

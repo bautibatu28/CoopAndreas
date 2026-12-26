@@ -1,10 +1,13 @@
 #include "stdafx.h"
 #include "CSkinSync.h"
+#include "CEmoteSync.h"
+#include "CModLog.h"
 #include "SkinList.h"
 
 using namespace EmoteShared;
 
 static constexpr int MODEL_CJ = 0;
+static constexpr int MODEL_DEFAULT_PED = 7;  // MALE01, the game breaks if it isn't in the memory
 static constexpr uint32_t SEND_DELAY_MS = 600;  // the player is still looking for the skin
 static const char* SAVE_FILE_NAME = "CoopAndreas_skin.txt";
 
@@ -12,7 +15,8 @@ std::vector<CSkinSync::SRemote> CSkinSync::ms_aRemotes;
 
 static bool bClothesSkipped = false;
 
-// requested by us and not released yet
+// Kept in the memory by us and not released yet. The game keeps some of the pedestrians by itself (the default one, the police,
+// the gangs), they must not be here, or it would look for them after they are gone
 static std::vector<int> aRequestedModels;
 
 // The clothes can be put only on CJ, for any other model it would spoil the pedestrian
@@ -79,9 +83,14 @@ static void ApplyModel(CPlayerPed* pPed, int model)
     }
 }
 
+static bool IsKeptByUs(int model)
+{ return std::find(aRequestedModels.begin(), aRequestedModels.end(), model) != aRequestedModels.end(); }
+
 static void RequestSkinModel(int model)
 {
-    if (std::find(aRequestedModels.begin(), aRequestedModels.end(), model) == aRequestedModels.end())
+    bool isKeptByGame = !IsKeptByUs(model) &&
+                        (CStreaming::ms_aInfoForModel[model].m_nFlags & eStreamingFlags::GAME_REQUIRED) != 0;
+    if (!isKeptByGame && !IsKeptByUs(model) && model != MODEL_DEFAULT_PED)
     {
         aRequestedModels.push_back(model);
     }
@@ -91,6 +100,10 @@ static void RequestSkinModel(int model)
 // it stays in the memory while somebody uses it
 static void ReleaseSkinModel(int model)
 {
+    if (!IsKeptByUs(model))
+    {
+        return;
+    }
     aRequestedModels.erase(std::remove(aRequestedModels.begin(), aRequestedModels.end(), model), aRequestedModels.end());
     CStreaming::SetModelIsDeletable(model);
     CStreaming::SetModelTxdIsDeletable(model);
@@ -109,12 +122,9 @@ static void UpdateModel(CPlayerPed* pPed, int model)
         return;
     }
 
+    CModLog::Note("skin de %s: %d -> %d", pPed == FindPlayerPed(0) ? "este jugador" : "otro jugador", pPed->m_nModelIndex, model);
     ApplyModel(pPed, model);
-
-    if (model != MODEL_CJ)
-    {
-        ReleaseSkinModel(model);
-    }
+    ReleaseSkinModel(model);
 }
 
 void CSkinSync::Init()
@@ -153,6 +163,7 @@ void CSkinSync::Reset()
     }
     ms_aRemotes.clear();
     ms_nSentSkin = MODEL_CJ;  // everyone is CJ by default
+    CStreaming::RequestModel(MODEL_DEFAULT_PED, eStreamingFlags::GAME_REQUIRED);  // nobody may have released it
     ms_nLastSentAt = 0;
 }
 
@@ -162,6 +173,7 @@ void CSkinSync::Select(int skin)
     {
         ms_nSkin = skin;
         ms_nSelectedAt = GetTickCount();
+        CEmoteSync::PutAwayItem();  // the skin can't be changed with something in the hand
     }
 }
 
