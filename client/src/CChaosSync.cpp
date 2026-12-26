@@ -2,6 +2,7 @@
 #include "CChaosSync.h"
 #include "CServerTime.h"
 #include "SkinList.h"
+#include "CRainbomizerFix.h"
 #include <CPickups.h>
 
 using namespace ChaosShared;
@@ -31,6 +32,10 @@ static constexpr uintptr_t RIOT_CHEAT_ADDRESS = 0x969130 + 69;
 static constexpr char RAINBOMIZER_NAME[] = "SA.Rainbomizer.asi";
 static constexpr uint32_t RAINBOMIZER_TIMESTAMP = 0x61219B63;
 static constexpr uint32_t RAINBOMIZER_SEED_OFFSET = 0xB6AB4;
+// it also moves all the colours by numbers which are random in every computer
+static constexpr uint32_t RAINBOMIZER_RAINBOW_OFFSET = 0xB6AC0;
+static constexpr uint32_t RAINBOMIZER_TEXT_OFFSET = 0xB6AD8;
+static constexpr uint32_t RAINBOMIZER_WEAPON_ICON_OFFSET = 0xB6A98;  // int[3]
 
 static constexpr uint32_t CHUNK_INTERVAL_MS = 40;
 static constexpr uint32_t STATE_INTERVAL_MS = 1000;
@@ -59,6 +64,26 @@ static uint32_t* GetColourSeed()
                    : nullptr;
     }();
     return pSeed;
+}
+
+uint32_t CChaosSync::GetWorldSeed()
+{
+    uint32_t* pSeed = GetColourSeed();
+    return pSeed ? *pSeed : 0;
+}
+
+static void MakeColoursEqual()
+{
+    if (uint32_t* pSeed = GetColourSeed())
+    {
+        uint8_t* base = reinterpret_cast<uint8_t*>(pSeed) - RAINBOMIZER_SEED_OFFSET;
+        *reinterpret_cast<int*>(base + RAINBOMIZER_RAINBOW_OFFSET) = 0;
+        *reinterpret_cast<int*>(base + RAINBOMIZER_TEXT_OFFSET) = 0;
+        int* pWeaponIcon = reinterpret_cast<int*>(base + RAINBOMIZER_WEAPON_ICON_OFFSET);
+        pWeaponIcon[0] = 200;
+        pWeaponIcon[1] = 120;
+        pWeaponIcon[2] = 40;
+    }
 }
 
 template <typename Function>
@@ -92,7 +117,12 @@ static void __fastcall CEntity__SetModelIndex_Hook(CEntity* This, SKIP_EDX, unsi
         plugin::CallMethod<0x532AE0, CEntity*, unsigned int>(This, model);
         return;
     }
-    // Rainbomizer, or the same function if there isn't any
+    if (SetModelIndex_ptr != 0x532AE0 && CChaosSync::IsRainbomizerLoaded())
+    {
+        model = CRainbomizerFix::PickPedModel(static_cast<CPed*>(This), static_cast<int>(model));
+        plugin::CallMethod<0x532AE0, CEntity*, unsigned int>(This, model);
+        return;
+    }
     reinterpret_cast<void(__thiscall*)(CEntity*, unsigned int)>(SetModelIndex_ptr)(This, model);
 }
 
@@ -134,7 +164,7 @@ static bool IsReplaceable(int model)
            std::find(std::begin(aPickupModels), std::end(aPickupModels), model) != std::end(aPickupModels);
 }
 
-static uint32_t Mix(uint32_t hash, uint32_t value)
+uint32_t CChaosSync::Mix(uint32_t hash, uint32_t value)
 {
     hash ^= value + 0x9E3779B9u + (hash << 6) + (hash >> 2);
     hash *= 0x85EBCA6Bu;
@@ -148,9 +178,9 @@ static int __cdecl CPickups__GenerateNewOne_Hook(float x, float y, float z, unsi
                     (type == PICKUP_TYPE_ONCE && !CTheScripts::IsPlayerOnAMission());
     if (CChaosSync::IsRainbomizerLoaded() && isRandom && IsReplaceable(model))
     {
-        uint32_t hash = Mix(model, static_cast<uint32_t>(lroundf(x)));
-        hash = Mix(hash, static_cast<uint32_t>(lroundf(y)));
-        hash = Mix(hash, static_cast<uint32_t>(lroundf(z)));
+        uint32_t hash = CChaosSync::Mix(model, static_cast<uint32_t>(lroundf(x)));
+        hash = CChaosSync::Mix(hash, static_cast<uint32_t>(lroundf(y)));
+        hash = CChaosSync::Mix(hash, static_cast<uint32_t>(lroundf(z)));
         model = aPickupModels[hash % std::size(aPickupModels)];
         ammo = 0;  // the usual amount for the weapon
     }
@@ -164,7 +194,7 @@ static int __cdecl CPickups__GenerateNewOne_WeaponType_Hook(float x, float y, fl
     if (CChaosSync::IsRainbomizerLoaded() && weaponType != 0 && !CTheScripts::IsPlayerOnAMission())
     {
         // the ped falls in slightly different places, so don't rely on the position. It changes every 20 seconds
-        uint32_t hash = Mix(Mix(0x5A17, weaponType), g_serverTime / 20000);
+        uint32_t hash = CChaosSync::Mix(CChaosSync::Mix(0x5A17, weaponType), g_serverTime / 20000);
         unsigned int model = aPickupModels[hash % WEAPON_MODEL_COUNT];
         return plugin::CallAndReturn<int, 0x456F20, float, float, float, unsigned int, unsigned char, unsigned int,
             unsigned int, bool, char*>(x, y, z, model, type, 0, 0, isEmpty, message);
@@ -241,8 +271,13 @@ void CChaosSync::ProcessHost(uint32_t now)
         ms_nNextChunk = (ms_nNextChunk + 1) % CHUNK_COUNT;
     }
 
-    uint32_t* pSeed = GetColourSeed();
-    uint32_t seed = pSeed ? *pSeed : 0;
+    // nobody could finish a mission in the middle of a riot, the people which are needed for it would be killed
+    if (CTheScripts::IsPlayerOnAMission())
+    {
+        *reinterpret_cast<uint8_t*>(RIOT_CHEAT_ADDRESS) = 0;
+    }
+
+    uint32_t seed = GetWorldSeed();
     bool riot = *reinterpret_cast<uint8_t*>(RIOT_CHEAT_ADDRESS) != 0;
     if (!ms_bStateKnown || seed != ms_nColourSeed || riot != ms_bRiot || now - ms_nLastStateAt >= STATE_INTERVAL_MS * 5)
     {
@@ -297,6 +332,7 @@ void CChaosSync::ProcessClient()
 
 void CChaosSync::Process()
 {
+    MakeColoursEqual();
     if (!CLocalPlayer::m_bIsHost)
     {
         ProcessClient();

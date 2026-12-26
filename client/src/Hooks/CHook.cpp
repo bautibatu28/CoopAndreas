@@ -13,6 +13,7 @@
 #include "../CIntoxication.h"
 #include "../CSkinSync.h"
 #include "../CChaosSync.h"
+#include "../CRainbomizerFix.h"
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
 #include "CRadarSync.h"
@@ -49,4 +50,5 @@ void CHook::Init()
     ShadowHooks::InjectHooks();
     CCarPedGenHooks::InjectHooks();
     CCutsceneSkipVote::InjectHooks();
+    CRainbomizerFix::Init();  // it wraps the ones above
 }

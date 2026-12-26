@@ -139,6 +139,13 @@ void PatchStreaming()
     patch::RedirectJump(0x6194A0, RsMouseSetPos_Reimpl);  // dont set cursor pos to center if im not focused
 }
 
+// push 7Fh can't be bigger, so change it here. There are 212 models of vehicles, and none of them is ever unloaded unless
+// the memory is full: with more than 127 the game crashed
+static void* __fastcall CVehicleStructPool__Constructor_Hook(void* This, SKIP_EDX, int, const char* name)
+{
+    return plugin::CallMethodAndReturn<void*, 0x5B8340, void*, int, const char*>(This, 256, name);
+}
+
 void PatchPools()
 {
     // WARNING
@@ -169,6 +176,7 @@ void PatchPools()
     // vehicle struct pool (127)
     // push 32h -> push 7Fh
     patch::SetUChar(0x5B8FE3+1, 0x7F);
+    patch::RedirectCall(0x5B8FE7, CVehicleStructPool__Constructor_Hook);
     patch::SetUChar(0x5B8E6E + 6, 0x7F); // CStreaming::desiredNumVehiclesLoaded from 22 to 127
 
     // CCarGenerator::Process 0x6F3EF5 CRASH FIX #95

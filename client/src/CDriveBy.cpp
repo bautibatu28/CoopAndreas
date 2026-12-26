@@ -55,7 +55,8 @@ void ProcessWeaponSwitching(CAnimBlendAssociation* pAnim, void* pData)
         pPlayerPed->m_pPlayerData->m_nChosenWeapon = pPlayerPed->m_nActiveWeaponSlot - 1;
         while (true)
         {
-            if (pPlayerPed->m_pPlayerData->m_nChosenWeapon < 0)
+            // it is unsigned, so it is 255 after 0
+            if (pPlayerPed->m_pPlayerData->m_nChosenWeapon > 12)
             {
                 pPlayerPed->m_pPlayerData->m_nChosenWeapon = 12;
                 if (bLeap)

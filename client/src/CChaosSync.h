@@ -23,6 +23,10 @@ public:
 
     static bool IsRainbomizerLoaded();
 
+    // the same number for everybody, chosen by the host
+    static uint32_t GetWorldSeed();
+    static uint32_t Mix(uint32_t hash, uint32_t value);
+
     // set while a pedestrian of another player is being created
     static inline bool ms_bCreatingNetworkPed = false;
 

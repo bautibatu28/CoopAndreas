@@ -403,6 +403,7 @@ void CEmoteSync::Finish(CPlayerPed* pPed)
     }
 
     ms_nEmote = EMOTE_NONE;
+    ms_bWeaponPutAway = false;
     if (pPed->m_pIntelligence)
     {
         ClearEmoteTask(pPed);
@@ -493,7 +494,14 @@ void CEmoteSync::ProcessLocal()
     }
 
     // nothing in the hands, the game takes the weapon back when it is over
+    if (ms_bWeaponPutAway && pPed->m_pPlayerData->m_nChosenWeapon != 0)
+    {
+        // the player has just taken a weapon, don't fight with him over it
+        Finish(pPed);
+        return;
+    }
     pPed->m_pPlayerData->m_nChosenWeapon = 0;
+    ms_bWeaponPutAway = true;
 
     if (emote.durationMs != 0 && IsPartnerGone())
     {

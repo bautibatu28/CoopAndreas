@@ -97,7 +97,12 @@ void CFreezeWatch::Report(DWORD frozenFor)
     {
         pedModels += CStreaming::ms_aInfoForModel[model].m_nLoadState == LOADSTATE_LOADED;
     }
-    fprintf(file, "loaded ped models %d\n", pedModels);
+    int vehicleModels = 0;
+    for (int model = 400; model < 612; model++)
+    {
+        vehicleModels += CStreaming::ms_aInfoForModel[model].m_nLoadState == LOADSTATE_LOADED;
+    }
+    fprintf(file, "loaded models: %d peds, %d vehicles\n", pedModels, vehicleModels);
 
     for (int i = 0; i < SAMPLE_COUNT; i++)
     {

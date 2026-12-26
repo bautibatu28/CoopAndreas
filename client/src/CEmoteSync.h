@@ -77,6 +77,7 @@ private:
     static inline uint32_t ms_nLastSentAt = 0;
     static inline uint32_t ms_nLastStandingAt = 0;
     static inline int ms_nSavedWeaponSlot = 0;
+    static inline bool ms_bWeaponPutAway = false;
     static inline SItemUse ms_item{};
 
     static std::vector<SRemote> ms_aRemotes;
