@@ -144,7 +144,7 @@ void CNetworkPlayer::WarpIntoVehicleDriver(CVehicle* vehicle)
 
     auto task = CTaskSimpleCarSetPedInAsDriver(vehicle, nullptr);
     task.m_bWarpingInToCar = true;
-    task.ProcessPed(m_pPed);
+    CUtil::ProcessVehicleTaskAtOnce(task, m_pPed);
 }
 
 void CNetworkPlayer::WarpIntoVehiclePassenger(CVehicle* vehicle, int seatid)
@@ -168,7 +168,7 @@ void CNetworkPlayer::WarpIntoVehiclePassenger(CVehicle* vehicle, int seatid)
     int doorId = CCarEnterExit::ComputeTargetDoorToEnterAsPassenger(vehicle, seatid);
     auto task = CTaskSimpleCarSetPedInAsPassenger(vehicle, doorId, nullptr);
     task.m_bWarpingInToCar = true;
-    task.ProcessPed(m_pPed);
+    CUtil::ProcessVehicleTaskAtOnce(task, m_pPed);
 }
 
 void CNetworkPlayer::EnterVehiclePassenger(CVehicle* vehicle, int seatid)
@@ -209,7 +209,7 @@ void CNetworkPlayer::RemoveFromVehicle(CVehicle* vehicle)
 
     auto task = CTaskSimpleCarSetPedOut(vehicle, 1, false);
     task.m_bWarpingOutOfCar = true;
-    task.ProcessPed(m_pPed);
+    CUtil::ProcessVehicleTaskAtOnce(task, m_pPed);
 }
 
 void CNetworkPlayer::HandleTask(Packets::Players::SetPlayerTask& packet)

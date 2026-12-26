@@ -22,6 +22,20 @@ public:
 	static void SetPlayerJetpack(CNetworkPlayer* ped, bool set);
 	static std::string GetWeaponName(eWeaponType type);
 	static void WarpNetworkPlayersOutOfVehicle(CVehicle* vehicle);
+
+	// For the tasks of getting in and out of a vehicle which are done at once and live on the stack. The vehicle remembers where
+	// `m_pTargetVehicle` is and writes null there when it is deleted. The task is gone by then, so it erased whatever was in its
+	// place on the stack: sometimes the vehicle was left half deleted in the pool, and the game crashed later
+	template <typename Task>
+	static void ProcessVehicleTaskAtOnce(Task& task, CPed* ped)
+	{
+		task.ProcessPed(ped);
+		if (task.m_pTargetVehicle)
+		{
+			task.m_pTargetVehicle->CleanUpOldReference(reinterpret_cast<CEntity**>(&task.m_pTargetVehicle));
+			task.m_pTargetVehicle = nullptr;
+		}
+	}
 	static float HUD_X(float a) { return a * RsGlobal.maximumWidth / SCREEN_BASE_WIDTH; }
 	static float HUD_Y(float a) { return a * RsGlobal.maximumHeight / SCREEN_BASE_HEIGHT; }
 	static float SCREEN_SCALE_AR(float a) { return a * DEFAULT_ASPECT_RATIO / CDraw::ms_fAspectRatio; };

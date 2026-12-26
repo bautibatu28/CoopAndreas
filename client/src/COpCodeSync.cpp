@@ -39,6 +39,7 @@
 #include "CRadarSync.h"
 #include "COnscreenTimerSync.h"
 #include <CTaskSequenceSync.h>
+#include "CScriptGuard.h"
 #include <CNetworkAnimQueue.h>
 
 // Keep sorted!
@@ -1013,33 +1014,42 @@ void COpCodeSync::HandlePacket(const uint8_t* buffer, int bufferSize)
     patch::RedirectJump(0x464080, CRunningScript__CollectParameters_Hook_SwitchParametersContext, false);
     patch::RedirectJump(0x463D50, CRunningScript__ReadTextLabelFromScript_Hook_SwitchParametersContext, false);
 
-    if ((header.opcode & 0x7FFF) < CCustomCommandMgr::MIN_CUSTOM_COMMAND)
-    {
-        CRunningScript::CommandHandlerTable[(header.opcode & 0x7FFF) / 100](&script, header.opcode & 0x7FFF);
-    }
-    else
-    {
-        CCustomCommandMgr::ProcessCommand((header.opcode & 0x7FFF), &script);
-    }
+    CScriptGuard::RunFromNetwork(&script, header.opcode & 0x7FFF);
 
     patch::SetRaw(0x464080, (void*)"\x66\x8B\x44\x24\x04", 5, false);
     patch::SetRaw(0x463D50, (void*)"\x8B\x41\x14\x83\xEC\x08", 6, false);
     bProcessingNetworkOpcode = false;
 }
 
+static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuard::CommandHandler handler, int opcode)
+{
+    lastOpCodeProcessed = opcode;
+    lastProcessedScript = pScript;
+
+    bool isSkipped;
+    unsigned char result = CScriptGuard::Run(pScript, handler, opcode, isSkipped);
+    if (isSkipped)
+    {
+        memset(textParamBuffer, 0, sizeof textParamBuffer);
+        memset(textLengthBuffer, 0, sizeof textLengthBuffer);
+        scriptParamCount = 0;
+        textParamCount = 0;
+        return result;
+    }
+
+    BuildAndSendOpcode();
+    return result;
+}
+
 void __declspec(naked) FinishedOpcodeProcessing_Hook()
 {
     __asm
     {
-        mov lastOpCodeProcessed, ecx
-        mov lastProcessedScript, esi
-
-        mov ecx, esi
-        call edx
-
-        push eax
-        call BuildAndSendOpcode
-        pop eax
+        // the opcode is already on the stack
+        push edx
+        push esi
+        call ProcessCommand
+        add esp, 12
 
         test al, al
 

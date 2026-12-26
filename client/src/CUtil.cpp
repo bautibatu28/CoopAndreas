@@ -334,7 +334,7 @@ static void WarpNetworkPlayerOutOfVehicle(CVehicle* vehicle, CPed* ped)
     {
         CTaskSimpleCarSetPedOut task(ped->m_pVehicle, 0, true);
         task.m_bWarpingOutOfCar = true;
-        task.ProcessPed(ped);
+        CUtil::ProcessVehicleTaskAtOnce(task, ped);
     }
 
     ped->Teleport(vehicle->GetPosition(), false);

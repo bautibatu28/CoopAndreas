@@ -98,7 +98,7 @@ PACKET_HANDLER(ePacketType::VEHICLE_DRIVER_UPDATE, Packets::Vehicles::VehicleDri
         return;
 
     CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
-    if (!pVehicle->IsVTableValid())
+    if (!pVehicle || !pNetworkPlayer->m_pPed || !pVehicle->IsVTableValid())
         return;
 
     if (pNetworkPlayer->m_pPed->m_pVehicle != pVehicle || !pNetworkPlayer->m_pPed->m_nPedFlags.bInVehicle)
@@ -179,7 +179,7 @@ PACKET_HANDLER(ePacketType::VEHICLE_ENTER, Packets::Vehicles::VehicleEnter* pVeh
     CPlayerPed* pPlayerPed = pNetworkPlayer->m_pPed;
     CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
 
-    if (!pPlayerPed->IsVTableValid() || !pVehicle->IsVTableValid())
+    if (!pPlayerPed || !pVehicle || !pPlayerPed->IsVTableValid() || !pVehicle->IsVTableValid())
         return;
 
 #ifdef PACKET_DEBUG_MESSAGES
@@ -225,7 +225,7 @@ PACKET_HANDLER(ePacketType::VEHICLE_EXIT, Packets::Vehicles::VehicleExit* pVehic
     }
 
     CPlayerPed* pPlayerPed = pNetworkPlayer->m_pPed;
-    if (pPlayerPed->m_pVehicle == nullptr || !pPlayerPed->m_nPedFlags.bInVehicle)
+    if (pPlayerPed == nullptr || pPlayerPed->m_pVehicle == nullptr || !pPlayerPed->m_nPedFlags.bInVehicle)
     {
         return;
     }
@@ -245,7 +245,7 @@ PACKET_HANDLER(ePacketType::VEHICLE_EXIT, Packets::Vehicles::VehicleExit* pVehic
         CVector doorPos{};
         int door = CCarEnterExit::ComputeTargetDoorToExit(pVehicle, pPlayerPed);
         auto task = CTaskSimpleCarSetPedOut(pVehicle, door, false);
-        task.ProcessPed(pPlayerPed);
+        CUtil::ProcessVehicleTaskAtOnce(task, pPlayerPed);
     }
     else
     {

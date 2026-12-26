@@ -38,6 +38,41 @@ static void __cdecl CClothes__ConstructPedModel_Hook(
     CClothes::ConstructPedModel(model, newClothes, pOldClothes, isCutscene);
 }
 
+// CClothes::PlayerClothes, what the last player who was dressed has on
+static CPedClothesDesc& lastClothes = *reinterpret_cast<CPedClothesDesc*>(0xBC1C78);
+
+// CJ of the cutscenes has only a model of his own, the textures are the ones of the last player who was dressed. There is only
+// one player in the original game, but here it may be somebody else with other clothes. CJ came out with them, and the game
+// crashed if he had glasses, a hat, a chain or a watch and the other one hadn't
+static void __cdecl CClothes__ConstructPedModel_Cutscene_Hook(
+    unsigned int model, CPedClothesDesc& newClothes, const CPedClothesDesc* pOldClothes, bool isCutscene)
+{
+    if (CStreaming::ms_aInfoForModel[MODEL_CJ].m_nLoadState == LOADSTATE_LOADED)
+    {
+        CClothes::ConstructPedModel(MODEL_CJ, newClothes, nullptr, false);
+        lastClothes = newClothes;
+        bClothesSkipped = false;
+    }
+    CClothes::ConstructPedModel(model, newClothes, pOldClothes, isCutscene);
+}
+
+// CClothesBuilder::ConstructGeometryAndSkinArrays. It can't put a part of the clothes without its texture
+static void __cdecl ConstructGeometryAndSkinArrays_Hook(RpHAnimHierarchy* pBones, RpGeometry** ppGeometry,
+    RwMatrixWeights** ppWeights, RwUInt32** ppIndices, unsigned int count, RpGeometry** ppParts, RpMaterial** ppMaterials)
+{
+    for (unsigned int i = 0; i < count; i++)
+    {
+        if (ppParts[i] && !ppMaterials[i])
+        {
+            CModLog::Note("falta la textura de la parte %u de la ropa, no se muestra", i);
+            RpGeometryDestroy(ppParts[i]);
+            ppParts[i] = nullptr;
+        }
+    }
+    plugin::Call<0x5A6530, RpHAnimHierarchy*, RpGeometry**, RwMatrixWeights**, RwUInt32**, unsigned int, RpGeometry**,
+        RpMaterial**>(pBones, ppGeometry, ppWeights, ppIndices, count, ppParts, ppMaterials);
+}
+
 static bool IsValidSkin(int model)
 {
     return std::any_of(std::begin(aSkins), std::end(aSkins), [&](const SSkin& skin) { return skin.model == model; });
@@ -129,7 +164,9 @@ static void UpdateModel(CPlayerPed* pPed, int model)
 
 void CSkinSync::Init()
 {
-    patch::RedirectCall(0x5A834D, CClothes__ConstructPedModel_Hook);  // CClothes::RebuildPlayer
+    patch::RedirectCall(0x5A834D, CClothes__ConstructPedModel_Hook);           // CClothes::RebuildPlayer
+    patch::RedirectCall(0x5A82AF, CClothes__ConstructPedModel_Cutscene_Hook);  // CClothes::RebuildCutscenePlayer
+    patch::RedirectCall(0x5A6CA0, ConstructGeometryAndSkinArrays_Hook);        // CClothesBuilder::CreateSkinnedClump
 }
 
 void CSkinSync::Load()

@@ -4,6 +4,7 @@
 #include "network/packets/system.h"
 #include "stdafx.h"
 #include "CPacketBuffer.h"
+#include "CScriptGuard.h"
 
 void CPacketBuffer::Receive(Packet* pPacket)
 {
@@ -40,7 +41,7 @@ void CPacketBuffer::Process()
 
         it = m_packets.erase(it);
 
-        GetPacketHandler().ProcessPacket(pPacket);
+        CScriptGuard::ProcessPacket(pPacket);
 
         SPacketRecord packetRecord{};
         packetRecord.m_nSize = pPacket->GetBytesRead();

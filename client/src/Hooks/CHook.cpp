@@ -13,6 +13,7 @@
 #include "../CIntoxication.h"
 #include "../CSkinSync.h"
 #include "../CChaosSync.h"
+#include "../CScriptGuard.h"
 #include "../CRainbomizerFix.h"
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
@@ -42,6 +43,7 @@ void CHook::Init()
     CIntoxication::Init();
     CSkinSync::Init();
     CChaosSync::Init();
+    CScriptGuard::Init();
     SaveLoadHooks::InjectHooks();
     CRadarSync::InjectHooks();
     COnscreenTimerSync::InjectHooks();
