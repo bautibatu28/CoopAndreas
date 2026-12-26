@@ -12,6 +12,9 @@ std::vector<CSkinSync::SRemote> CSkinSync::ms_aRemotes;
 
 static bool bClothesSkipped = false;
 
+// requested by us and not released yet
+static std::vector<int> aRequestedModels;
+
 // The clothes can be put only on CJ, for any other model it would spoil the pedestrian
 static void __cdecl CClothes__ConstructPedModel_Hook(
     unsigned int model, CPedClothesDesc& newClothes, const CPedClothesDesc* pOldClothes, bool isCutscene)
@@ -76,6 +79,23 @@ static void ApplyModel(CPlayerPed* pPed, int model)
     }
 }
 
+static void RequestSkinModel(int model)
+{
+    if (std::find(aRequestedModels.begin(), aRequestedModels.end(), model) == aRequestedModels.end())
+    {
+        aRequestedModels.push_back(model);
+    }
+    CStreaming::RequestModel(model, eStreamingFlags::GAME_REQUIRED);
+}
+
+// it stays in the memory while somebody uses it
+static void ReleaseSkinModel(int model)
+{
+    aRequestedModels.erase(std::remove(aRequestedModels.begin(), aRequestedModels.end(), model), aRequestedModels.end());
+    CStreaming::SetModelIsDeletable(model);
+    CStreaming::SetModelTxdIsDeletable(model);
+}
+
 static void UpdateModel(CPlayerPed* pPed, int model)
 {
     if (!pPed || pPed->m_nModelIndex == model || !CanChangeModel(pPed))
@@ -85,17 +105,15 @@ static void UpdateModel(CPlayerPed* pPed, int model)
 
     if (model != MODEL_CJ && CStreaming::ms_aInfoForModel[model].m_nLoadState != LOADSTATE_LOADED)
     {
-        CStreaming::RequestModel(model, eStreamingFlags::GAME_REQUIRED);
+        RequestSkinModel(model);
         return;
     }
 
     ApplyModel(pPed, model);
 
-    // it stays in the memory while somebody uses it
     if (model != MODEL_CJ)
     {
-        CStreaming::SetModelIsDeletable(model);
-        CStreaming::SetModelTxdIsDeletable(model);
+        ReleaseSkinModel(model);
     }
 }
 
@@ -207,5 +225,16 @@ void CSkinSync::Process()
         }
         UpdateModel(pNetworkPlayer->m_pPed, ms_aRemotes[i].skin);
         i++;
+    }
+
+    // the skins which have been skipped before they were loaded
+    for (int model : std::vector<int>(aRequestedModels))
+    {
+        bool isWanted = ms_nSkin == model || std::any_of(ms_aRemotes.begin(), ms_aRemotes.end(),
+                                                 [&](const SRemote& remote) { return remote.skin == model; });
+        if (!isWanted)
+        {
+            ReleaseSkinModel(model);
+        }
     }
 }

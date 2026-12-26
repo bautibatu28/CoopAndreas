@@ -177,6 +177,11 @@ void PatchPools()
     // make the car-generator handles use an unsigned slot index
     patch::SetUChar(0x6F3ED7, 0xB7);
  
+    // collision model pool (20000)
+    // push 27A6h -> push 4E20h
+    // The map alone takes 9972 of the original 10150, every loaded ped and vehicle model needs one more
+    patch::SetRaw(0x551106, (void*)"\x68\x20\x4E\x00\x00", 5);
+
     // EntryInfoNode pool (1012)
     // push    1F4h -> push    3F4h
     patch::SetUChar(0x550FB9 + 0x2, 0x3);
