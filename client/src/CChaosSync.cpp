@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CChaosSync.h"
 #include "CServerTime.h"
+#include "SkinList.h"
 #include <CPickups.h>
 
 using namespace ChaosShared;
@@ -95,6 +96,26 @@ static void __fastcall CEntity__SetModelIndex_Hook(CEntity* This, SKIP_EDX, unsi
     reinterpret_cast<void(__thiscall*)(CEntity*, unsigned int)>(SetModelIndex_ptr)(This, model);
 }
 
+// CPopCycle::PickPedMIToStreamInForCurrentZone. The one of the Rainbomizer looks for a model which isn't in the memory yet,
+// and never returns when all of them are: the game freezes
+static int __cdecl CPopCycle__PickPedMIToStreamIn_Hook()
+{
+    static const int* pPedsLoaded = reinterpret_cast<const int*>(0x8E4C00);  // CStreaming::ms_pedsLoaded
+    static constexpr int PEDS_LOADED_COUNT = 8;
+
+    int candidates[std::size(aSkins)];
+    int count = 0;
+    for (const SSkin& skin : aSkins)
+    {
+        if (skin.model != 0 &&
+            std::find(pPedsLoaded, pPedsLoaded + PEDS_LOADED_COUNT, skin.model) == pPedsLoaded + PEDS_LOADED_COUNT)
+        {
+            candidates[count++] = skin.model;
+        }
+    }
+    return candidates[rand() % count];  // at most 8 of them are excluded
+}
+
 // Pickups
 
 static constexpr int PICKUP_TYPE_ON_STREET = 2;
@@ -160,6 +181,8 @@ void CChaosSync::Init()
 
     if (IsRainbomizerLoaded())
     {
+        patch::RedirectJump(0x60FFD0, CPopCycle__PickPedMIToStreamIn_Hook);
+
         for (uintptr_t address : {0x445098, 0x445AFD, 0x458A58, 0x47E636, 0x480658, 0x481744, 0x48B243, 0x48CEB9,
                  0x592103, 0x5B49C6, 0x67B6DE})
         {

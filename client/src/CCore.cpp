@@ -9,6 +9,7 @@
 #include <Debug/CImGui.h>
 #include <UI/CEmoteMenu.h>
 #include <CFirstPerson.h>
+#include <CFreezeWatch.h>
 #include <CInteractionSync.h>
 
 semver_t CCore::Version;
@@ -42,6 +43,7 @@ void InitWndProc()
     {
         prevWndProc = (WNDPROC)GetWindowLongW(hWnd, GWL_WNDPROC);
         SetWindowLongW(hWnd, GWL_WNDPROC, (LONG)WindowProc);
+        CFreezeWatch::Init(hWnd);
         return;
     }
 }
