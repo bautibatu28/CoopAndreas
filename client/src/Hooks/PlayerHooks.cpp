@@ -5,6 +5,9 @@
 #include <game_sa/CPedDamageResponseInfo.h>
 #include <CPacketBuffer.h>
 #include <CServerTime.h>
+#include "CModLog.h"
+#include "CAutoCoop.h"
+#include <COpCodeSync.h>
 
 static void __fastcall CPlayerPed__ProcessControl_Hook(CPlayerPed* This)
 {
@@ -260,6 +263,35 @@ bool __fastcall CPlayerPed__CanPlayerStartMission_Hook(CPlayerPed* This, SKIP_ED
     return This->CanPlayerStartMission() /* && CLocalPlayer::m_bIsHost*/;
 }
 
+static bool IsDeadOrArrested(const CNetworkPlayer* networkPlayer)
+{
+    const CPlayerPed* ped = networkPlayer->m_pPed;
+    return ped && (ped->m_ePedState == PEDSTATE_ARRESTED || ped->m_ePedState == PEDSTATE_DEAD ||
+                      (ped->m_ePedState == PEDSTATE_DIE && ped->m_nPedFlags.bIsDyingStuck));
+}
+
+// The scripts of the map which launch the missions of the story and ask whether it is allowed when the player is already in the
+// marker. The first missions wait for everybody by themselves, the other ones looked only at the player who launched them
+static bool IsStoryScript(const CRunningScript* script)
+{
+    static constexpr const char* aNames[] = {"INT", "SWEET", "CRASH", "RYDER", "SMOKE", "STRAP", "CESAR", "LA1FIN", "BCRASH",
+        "BCESAR", "GARAGE", "SCRASH", "WUZI", "SYND", "STEAL", "ZERO", "DESERT", "DOC", "HEIST", "RIOT"};
+
+    return script && std::any_of(std::begin(aNames), std::end(aNames),
+                         [&](const char* name) { return _strnicmp(script->m_szName, name, sizeof(script->m_szName)) == 0; });
+}
+
+// the script command
+bool __fastcall CPlayerPed__CanPlayerStartMission_Script_Hook(CPlayerPed* This, SKIP_EDX)
+{
+    if (!This->CanPlayerStartMission())
+    {
+        return false;
+    }
+    return !CNetwork::m_bAuthenticated || !IsStoryScript(COpCodeSync::GetLastProcessedScript()) ||
+           CAutoCoop::CanStartMission(This);
+}
+
 void __fastcall CPlayerPed__ProcessWeaponSwitch_Hook(CPlayerPed* This, SKIP_EDX, CPad* pad)
 {
     if (CWorld::PlayerInFocus == 0)
@@ -300,6 +332,22 @@ void __fastcall CTaskComplexJump_CTaskManager__SetTask_Hook(
 
 void __fastcall CRunningScript__DoDeatharrestCheck_Hook(CRunningScript* This, SKIP_EDX)
 {
+    // The script hasn't run anything yet, so there is no place to return to: it took the address from out of the script and ran
+    // whatever was there. Most of the missions are launched with the mission flag already set, so it happened when somebody was
+    // dead or arrested in the moment when another player started a mission
+    if (This->m_nSP == 0)
+    {
+        if (This->m_bIsMission)
+        {
+            for (auto networkPlayer : CNetworkPlayerManager::m_pPlayers)
+            {
+                networkPlayer->m_bBusted = false;
+                networkPlayer->m_bDownBeforeMission = IsDeadOrArrested(networkPlayer);
+            }
+        }
+        return;
+    }
+
     if (!This->m_bWastedBustedCheck)
     {
         return;
@@ -329,23 +377,21 @@ void __fastcall CRunningScript__DoDeatharrestCheck_Hook(CRunningScript* This, SK
         }
     }
 
-    if (!wastedOrBusted)
+    for (auto networkPlayer : CNetworkPlayerManager::m_pPlayers)
     {
-        for (auto networkPlayer : CNetworkPlayerManager::m_pPlayers)
+        if (!IsDeadOrArrested(networkPlayer))
         {
-            if (auto ped = networkPlayer->m_pPed)
-            {
-                if (ped->m_ePedState == PEDSTATE_ARRESTED || ped->m_ePedState == PEDSTATE_DEAD ||
-                    (ped->m_ePedState == PEDSTATE_DIE && ped->m_nPedFlags.bIsDyingStuck))
-                {
-                    wastedOrBusted = true;
-                }
-            }
+            networkPlayer->m_bDownBeforeMission = false;
+        }
+        else if (!networkPlayer->m_bDownBeforeMission)
+        {
+            wastedOrBusted = true;
         }
     }
 
     if (wastedOrBusted)
     {
+        CModLog::Note("la mision %.8s fallo porque murio o arrestaron a alguien", This->m_szName);
         CMessages::ClearSmallMessagesOnly();
         memset(&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag], 0, sizeof(uint32_t));
 
@@ -449,7 +495,7 @@ void PlayerHooks::InjectHooks()
     patch::RedirectCall(0x4B5B27, CPedDamageResponseCalculator__ComputeWillKillPed_Hook);
 
     patch::RedirectCall(0x4577E6, CPlayerPed__CanPlayerStartMission_Hook);
-    patch::RedirectCall(0x4895B0, CPlayerPed__CanPlayerStartMission_Hook);
+    patch::RedirectCall(0x4895B0, CPlayerPed__CanPlayerStartMission_Script_Hook);
 
     patch::RedirectCall(
         0x60F2E0, CPlayerPed__ProcessWeaponSwitch_Hook);  // disable switching weapon for network players

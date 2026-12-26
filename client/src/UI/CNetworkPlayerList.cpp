@@ -237,8 +237,12 @@ void CNetworkPlayerList::Draw()
 
         DrawPing(pNetworkPlayer, fBoxX, fColumnY);
         DrawName(pNetworkPlayer, fBoxX, fColumnY);
-        DrawBars(pPlayerPed, fBoxX, fColumnY);
-        DrawWeaponIcon(pPlayerPed, fBoxX, fColumnY);
+        // it hasn't been created yet, or the game has deleted it and it will be created again
+        if (pPlayerPed)
+        {
+            DrawBars(pPlayerPed, fBoxX, fColumnY);
+            DrawWeaponIcon(pPlayerPed, fBoxX, fColumnY);
+        }
 
         if (i == nPlayerCount)
         {

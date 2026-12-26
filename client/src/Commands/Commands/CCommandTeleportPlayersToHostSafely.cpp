@@ -8,8 +8,6 @@ static constexpr float MIN_DIST = 1.0f;
 static constexpr float MAX_DIST = 5.0f;
 static void CalculateSafePositions(CVector& targetPos, float targetHeading, int playerCount, CVector* out) 
 {
-	assert(playerCount <= MAX_TELEPORT_SLOTS);
-	
 	if (playerCount == 0) return;
 
 	for (int attempt = 0, pedIndex = 0; attempt < 2 && pedIndex < playerCount; attempt++)
@@ -41,8 +39,7 @@ void CCommandTeleportPlayersToHostSafely::Process(CRunningScript* script)
 
 	assert(CLocalPlayer::m_bIsHost);
 	
-	int playerCount = 0;
-	CNetworkPlayer* networkPlayers[MAX_TELEPORT_SLOTS];
+	std::vector<CNetworkPlayer*> networkPlayers;
 	for (int i = 0; i < MAX_TELEPORT_SLOTS; i++)
 	{
 		if (ScriptParams[i] != -1)
@@ -51,30 +48,36 @@ void CCommandTeleportPlayersToHostSafely::Process(CRunningScript* script)
 			{
 				if (auto networkPlayer = CNetworkPlayerManager::GetPlayer(ped))
 				{
-					networkPlayers[playerCount] = networkPlayer;
-					playerCount++;
+					networkPlayers.push_back(networkPlayer);
 				}
 			}
 		}
 	}
 
+	Teleport(networkPlayers, false);
+}
+
+void CCommandTeleportPlayersToHostSafely::Teleport(const std::vector<CNetworkPlayer*>& networkPlayers, bool setArea)
+{
+	int playerCount = static_cast<int>(networkPlayers.size());
 	if (playerCount == 0) return;
 
-	CVector positions[MAX_TELEPORT_SLOTS];
-	for (int i = 0; i < playerCount; i++)
-		positions[i] = CVector(0.0f, 0.0f, 0.0f);
+	std::vector<CVector> positions(playerCount, CVector(0.0f, 0.0f, 0.0f));
 
-	CalculateSafePositions(FindPlayerCoors(0), FindPlayerPed(0)->m_fCurrentRotation, playerCount, positions);
+	CVector hostPosition = FindPlayerCoors(0);
+	CalculateSafePositions(hostPosition, FindPlayerPed(0)->m_fCurrentRotation, playerCount, positions.data());
 	for (int i = 0; i < playerCount; i++)
 	{
 		if (positions[i].x == 0.0f && positions[i].y == 0.0f && positions[i].z == 0.0f)
 		{
-			positions[i] = FindPlayerCoors(0);
+			positions[i] = hostPosition;
 		}
 		Packets::Scripts::TeleportPlayerScripted packet{};
 		packet.playerid = networkPlayers[i]->m_playerId;
 		packet.pos = positions[i];
 		packet.heading = FindPlayerPed(0)->m_fCurrentRotation;
+		packet.bSetArea = setArea;
+		packet.areaId = FindPlayerPed(0)->m_nAreaCode;
 		GetPacketFactory().Send(packet);
 	}
 }

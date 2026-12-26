@@ -1,5 +1,6 @@
 #include "config.h"
 #include "stdafx.h"
+#include <CAutoCoop.h>
 #include "CUnicode.h"
 
 std::vector<CChatMessage> CChat::m_aMessages{};
@@ -523,6 +524,14 @@ void CChat::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
             if (IsInputTextEmpty(m_sInputText))
             {
+                m_sInputText.clear();
+                m_nCaretPos = 0;
+                return;
+            }
+
+            if (_wcsicmp(m_sInputText.c_str(), L"/auto") == 0)
+            {
+                CAutoCoop::Toggle();
                 m_sInputText.clear();
                 m_nCaretPos = 0;
                 return;

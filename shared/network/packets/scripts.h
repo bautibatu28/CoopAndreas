@@ -193,6 +193,10 @@ public:
     WorldPositionCompressed pos{};
     RadianAngleCompressed heading{};
 
+    // the interior, only if the mission isn't adapted: the scripts of the other ones set it by themselves
+    bool bSetArea = false;
+    uint8_t areaId = 0;
+
 private:
     template <typename Stream>
     bool Serialize(Stream& stream)
@@ -200,6 +204,11 @@ private:
         serialize_playerid(stream, playerid);
         serialize_object(stream, pos);
         serialize_object(stream, heading);
+        serialize_bool(stream, bSetArea);
+        if (bSetArea)
+        {
+            serialize_bits(stream, areaId, 8);
+        }
         return true;
     }
 };

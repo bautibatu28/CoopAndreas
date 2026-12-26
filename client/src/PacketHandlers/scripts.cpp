@@ -7,6 +7,7 @@
 #include <CTaskSequenceSync.h>
 #include <CRadarSync.h>
 #include <COnscreenTimerSync.h>
+#include <CAutoCoop.h>
 
 PACKET_HANDLER(ePacketType::ON_MISSION_FLAG_SYNC, Packets::Scripts::OnMissionFlagSync* pOnMissionFlagSync)
 {
@@ -33,6 +34,7 @@ PACKET_HANDLER(ePacketType::ON_MISSION_FLAG_SYNC, Packets::Scripts::OnMissionFla
 			CPad::GetPad(0)->bDisablePlayerJump = 0;
 			CPad::GetPad(0)->bDisablePlayerDisplayVitalStats = 0;
 			CDraw::FadeValue = 0;
+			CAutoCoop::OnMissionFinished();
 		}
 	}
 }
@@ -122,6 +124,23 @@ PACKET_HANDLER(ePacketType::PLAY_MISSION_AUDIO, Packets::Scripts::PlayMissionAud
 PACKET_HANDLER(ePacketType::TELEPORT_PLAYER_SCRIPTED, Packets::Scripts::TeleportPlayerScripted* pTeleportPlayerScripted)
 {
 	auto pPlayerPed = FindPlayerPed(0);
+	if (pTeleportPlayerScripted->bSetArea)
+	{
+		if (!pPlayerPed || !pPlayerPed->IsAlive())
+			return;
+
+		CVector pos = pTeleportPlayerScripted->pos;
+		if (pPlayerPed->m_nPedFlags.bInVehicle && pPlayerPed->m_pVehicle)
+		{
+			Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(CPools::GetPedRef(pPlayerPed), pos.x, pos.y, pos.z);
+		}
+
+		pPlayerPed->m_nAreaCode = pTeleportPlayerScripted->areaId;
+		pPlayerPed->m_pEnex = nullptr;
+		Command<Commands::SET_AREA_VISIBLE>(static_cast<int>(pTeleportPlayerScripted->areaId));
+		Command<Commands::REQUEST_COLLISION>(pos.x, pos.y);
+		Command<Commands::LOAD_SCENE>(pos.x, pos.y, pos.z);
+	}
 	pPlayerPed->Teleport(pTeleportPlayerScripted->pos, false);
 	pPlayerPed->m_fCurrentRotation = pTeleportPlayerScripted->heading.m_angle;
 	pPlayerPed->m_fAimingRotation = pTeleportPlayerScripted->heading.m_angle;

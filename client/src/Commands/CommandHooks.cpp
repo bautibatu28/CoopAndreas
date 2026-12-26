@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CommandHooks.h"
 #include "CCustomCommandMgr.h"
+#include "../CScriptGuard.h"
 #include "Commands/CCommandAddChatMessage.h"
 
 uint16_t nCommand = 0x0;
@@ -14,7 +15,7 @@ bool ProcessCustomCommand()
 	{
 		pScript->m_pCurrentIP += 2;
 		pScript->m_bNotFlag = (nCommand & 0x8000) != 0;
-		CCustomCommandMgr::ProcessCommand(commandNormalised, pScript); // process it
+		CScriptGuard::RunCustom(pScript, commandNormalised); // process it
 		return true;
 	}
 	return false;

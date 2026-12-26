@@ -13,6 +13,7 @@
 #include <CSkinSync.h>
 #include <CChaosSync.h>
 #include <CModLog.h>
+#include <CAutoCoop.h>
 #include <game_sa/CTagManager.h>
 
 PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* pPlayerConnected)
@@ -143,6 +144,15 @@ PACKET_HANDLER(ePacketType::RTT_BROADCAST, Packets::System::RTTBroadcast* pRTTBr
 
 PACKET_HANDLER(ePacketType::PLAYER_ASSIGN_HOST, Packets::System::PlayerAssignHost* pPlayerAssignHost)
 {
+    // he may have left before, so don't look for him among the players
+    static playerid_t lastHostId{};
+    bool isHostChanged = lastHostId.valid() && lastHostId != pPlayerAssignHost->playerid;
+    lastHostId = pPlayerAssignHost->playerid;
+    if (isHostChanged)
+    {
+        CAutoCoop::OnHostChanged();
+    }
+
     if (pPlayerAssignHost->playerid == CNetworkPlayerManager::m_localPlayerId)
     {
         CLocalPlayer::m_bIsHost = true;

@@ -37,6 +37,8 @@
 #include <CSkinSync.h>
 #include <CChaosSync.h>
 #include <CModLog.h>
+#include <CScriptGuard.h>
+#include <CAutoCoop.h>
 #include <UI/CEmoteMenu.h>
 #include <network/packets/scripts.h>
 
@@ -68,6 +70,12 @@ public:
                 bBeenConnected = true;
 
                 CServerTime::Process();
+                static uint32_t lastDeadEntitiesCheck = 0;
+                if (GetTickCount() - lastDeadEntitiesCheck > 1000)
+                {
+                    lastDeadEntitiesCheck = GetTickCount();
+                    CScriptGuard::FreeDeadEntities();
+                }
                 CNetwork::ProcessReceive();
                 GetPacketBuffer().Process();
 
@@ -234,6 +242,7 @@ public:
                 CEmoteSync::Process();
                 CSkinSync::Process();
                 CChaosSync::Process();
+                CAutoCoop::Process();
                 CFirstPerson::Process();
 
                 static uint32_t crashHotkeyPressedAt = 0;
@@ -262,8 +271,8 @@ public:
         };
         Events::drawBlipsEvent += []
         {
-            CNetworkPlayerMapPin::Process();
-            CNetworkPlayerWaypoint::Process();
+            CScriptGuard::Draw("los jugadores en el mapa", CNetworkPlayerMapPin::Process);
+            CScriptGuard::Draw("las marcas en el mapa", CNetworkPlayerWaypoint::Process);
         };
         Events::drawingEvent += []
         {
@@ -281,8 +290,8 @@ public:
             }*/
 
             CIntoxication::Draw();
-            CNetworkCheckpoint::Process();
-            CNetworkPlayerNameTag::Process();
+            CScriptGuard::Draw("el punto de la mision", CNetworkCheckpoint::Process);
+            CScriptGuard::Draw("los nombres", CNetworkPlayerNameTag::Process);
             CChat::Draw();
             CChat::DrawInput();
             CEmoteMenu::Draw();
@@ -293,7 +302,7 @@ public:
 
             if (FrontEndMenuManager.m_bPrefsShowHud)
             {
-                CNetworkPlayerList::Draw();
+                CScriptGuard::Draw("la lista de jugadores", CNetworkPlayerList::Draw);
             }
 
             if (FrontEndMenuManager.m_bPrefsShowHud && CCore::Version.stage != SEMVER_STAGE_RELEASE)

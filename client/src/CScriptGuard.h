@@ -13,6 +13,11 @@ public:
     // returns the same as the handler. `isSkipped` if the command couldn't be done
     static unsigned char Run(CRunningScript* pScript, CommandHandler handler, int opcode, bool& isSkipped);
     static void RunFromNetwork(CRunningScript* pScript, int opcode);
+    static void RunCustom(CRunningScript* pScript, int opcode);
 
     static void ProcessPacket(Packet* pPacket);
+    static void Draw(const char* name, void (*pDraw)());
+
+    // Gives back the places of the entities which were deleted only by half. The game takes them for real ones and crashes
+    static void FreeDeadEntities();
 };

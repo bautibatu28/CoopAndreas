@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CNetworkVehicle.h"
+#include "CModLog.h"
 
 CNetworkVehicle::CNetworkVehicle(vehicleid_t vehicleid, int modelid, CVector pos, float rotation, unsigned char color1, unsigned char color2, unsigned char createdBy)
 {
@@ -25,6 +26,12 @@ CNetworkVehicle::CNetworkVehicle(vehicleid_t vehicleid, int modelid, CVector pos
 
 bool CNetworkVehicle::CreateVehicle(vehicleid_t vehicleid, int modelid, CVector pos, float rotation, unsigned char color1, unsigned char color2)
 {
+    if (modelid < 0 || modelid >= 20000 || !CModelInfo::ms_modelInfoPtrs[modelid] ||
+        CModelInfo::ms_modelInfoPtrs[modelid]->GetModelType() != MODEL_INFO_VEHICLE)
+    {
+        return false;
+    }
+
     unsigned char oldFlags = CStreaming::ms_aInfoForModel[modelid].m_nFlags;
     CStreaming::RequestModel(modelid, GAME_REQUIRED);
     CStreaming::LoadAllRequestedModels(false);
@@ -33,6 +40,13 @@ bool CNetworkVehicle::CreateVehicle(vehicleid_t vehicleid, int modelid, CVector 
     {
         CStreaming::SetModelIsDeletable(modelid);
         CStreaming::SetModelTxdIsDeletable(modelid);
+    }
+
+    // the game crashes in the constructor of the vehicle without it
+    if (CStreaming::ms_aInfoForModel[modelid].m_nLoadState != LOADSTATE_LOADED)
+    {
+        CModLog::Write("No se pudo cargar el vehiculo %d que mando otro jugador, no va a aparecer", modelid);
+        return false;
     }
 
     switch (((CVehicleModelInfo*)CModelInfo::ms_modelInfoPtrs[modelid])->m_nVehicleType)

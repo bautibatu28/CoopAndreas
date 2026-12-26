@@ -40,6 +40,7 @@
 #include "COnscreenTimerSync.h"
 #include <CTaskSequenceSync.h>
 #include "CScriptGuard.h"
+#include "CAutoCoop.h"
 #include <CNetworkAnimQueue.h>
 
 // Keep sorted!
@@ -240,7 +241,19 @@ const SSyncedOpCode syncedOpcodes[] = {
     {0x01B4, true, {eSyncedParamType::PLAYER}},  // set_player_control[Player] {state}[bool]
     {COMMAND_ADD_SCORE, true, {eSyncedParamType::PLAYER}},
 
-    {COMMAND_REQUEST_MODEL}};
+    {COMMAND_REQUEST_MODEL},
+
+    // Only from the missions which aren't adapted, see CAutoCoop::IsAutoOnlyCommand
+    {COMMAND_PRINT}, {COMMAND_PRINT_NOW}, {COMMAND_PRINT_WITH_NUMBER}, {COMMAND_PRINT_WITH_NUMBER_NOW},
+    {COMMAND_PRINT_WITH_2_NUMBERS_NOW}, {COMMAND_PRINT_HELP_FOREVER}, {COMMAND_CLEAR_HELP}, {COMMAND_CLEAR_THIS_PRINT},
+    {COMMAND_CLEAR_THIS_BIG_PRINT}, {COMMAND_CLEAR_SMALL_PRINTS}, {COMMAND_SET_FADING_COLOUR},
+    {COMMAND_POINT_CAMERA_AT_CAR, true, {eSyncedParamType::VEHICLE}},
+    {COMMAND_POINT_CAMERA_AT_CHAR, true, {eSyncedParamType::PED}}, {COMMAND_RESTORE_CAMERA},
+    {COMMAND_ATTACH_CAMERA_TO_VEHICLE, true, {eSyncedParamType::VEHICLE}},
+    {COMMAND_ATTACH_CAMERA_TO_CHAR, true, {eSyncedParamType::PED}}, {COMMAND_SET_CAMERA_IN_FRONT_OF_PLAYER},
+    {COMMAND_CAMERA_SET_LERP_FOV}, {COMMAND_CAMERA_PERSIST_FOV}, {COMMAND_DISPLAY_RADAR}, {COMMAND_DISPLAY_HUD},
+    {COMMAND_PLAY_MISSION_PASSED_TUNE}, {COMMAND_MARK_MODEL_AS_NO_LONGER_NEEDED},
+    {COMMAND_SET_VEHICLE_AREA_VISIBLE, true, {eSyncedParamType::VEHICLE}}};
 
 static uint8_t textLengthBuffer[NUM_SYNCED_PARAMS];
 static char textParamBuffer[NUM_SYNCED_PARAMS][256];
@@ -281,6 +294,9 @@ bool COpCodeSync::IsScriptSynced(CRunningScript* script)
     if (script == nullptr)
         return false;
 
+    if (CAutoCoop::IsAutoScript(script))
+        return true;
+
     for (size_t i = 0; i < ms_iFreeSyncedScript; ++i)
     {
         if (strnicmp(ms_aszSyncedScripts[i], script->m_szName, 7) == 0)
@@ -304,6 +320,12 @@ bool COpCodeSync::IsOpcodeSyncable(int opcode, int* opcodeIdx, bool ignoreOpCode
         {
             if (syncedOpcodes[i].m_wOpCode == opcode)
             {
+                if (!ignoreOpCodeSync && CAutoCoop::IsAutoOnlyCommand(opcode) &&
+                    !CAutoCoop::IsAutoScript(lastProcessedScript))
+                {
+                    return false;
+                }
+
                 if (opcodeIdx)
                 {
                     *opcodeIdx = i;
@@ -602,6 +624,15 @@ std::vector<uint8_t> COpCodeSync::SerializeOpcode(int idx, int& outSize)
     return buffer;
 }
 
+static void SendOpcode(const std::vector<uint8_t>& buffer, int size)
+{
+    // TODO(v0.3.1-alpha): serialize directly into the packet structure avoiding std::vector creation
+    static Packets::Scripts::OpCodeSync packet{};
+    packet.size = size;
+    memcpy(packet.buffer, buffer.data(), size);
+    GetPacketFactory().Send(packet);
+}
+
 void BuildAndSendOpcode()
 {
     if (!CTaskSequenceSync::OnOpCodeExecuted((eScriptCommands)lastOpCodeProcessed))
@@ -630,14 +661,29 @@ void BuildAndSendOpcode()
     if (!COpCodeSync::IsOpcodeSyncable(lastOpCodeProcessed, &idx))
         return;
 
+    int entityHandle = COpCodeSync::scriptParamsBuffer[0].value;  // it is changed by SerializeOpcode
+    bool isAuto = CAutoCoop::IsAutoScript(lastProcessedScript);
+
     int dataSize = 0;
     std::vector<uint8_t> buffer = COpCodeSync::SerializeOpcode(idx, dataSize);
+    if (!isAuto || !CAutoCoop::IsRepeated(lastOpCodeProcessed, buffer))
+    {
+        SendOpcode(buffer, dataSize);
+    }
 
-    // TODO(v0.3.1-alpha): serialize directly into the packet structure avoiding std::vector creation
-    static Packets::Scripts::OpCodeSync packet{};
-    packet.size = dataSize;
-    memcpy(packet.buffer, buffer.data(), dataSize);
-    GetPacketFactory().Send(packet);
+    // the weapon of the mission is for everybody
+    if (isAuto && lastOpCodeProcessed == COMMAND_GIVE_WEAPON_TO_CHAR && CPools::GetPed(entityHandle) == FindPlayerPed(0))
+    {
+        for (auto pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+        {
+            if (pNetworkPlayer->m_pPed)
+            {
+                COpCodeSync::scriptParamsBuffer[0].SetValue(CPools::GetPedRef(pNetworkPlayer->m_pPed));
+                buffer = COpCodeSync::SerializeOpcode(idx, dataSize);
+                SendOpcode(buffer, dataSize);
+            }
+        }
+    }
 
     memset(textParamBuffer, 0, sizeof textParamBuffer);
     memset(textLengthBuffer, 0, sizeof textLengthBuffer);
@@ -1008,6 +1054,11 @@ void COpCodeSync::HandlePacket(const uint8_t* buffer, int bufferSize)
         }
     }
 
+    if (header.opcode == COMMAND_REQUEST_MODEL)
+    {
+        CAutoCoop::OnModelRequested(scriptParamsBuffer[0].value);
+    }
+
     argCount = 0;
 
     bProcessingNetworkOpcode = true;
@@ -1026,6 +1077,7 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
     lastOpCodeProcessed = opcode;
     lastProcessedScript = pScript;
 
+    CAutoCoop::BeforeCommand(pScript);
     bool isSkipped;
     unsigned char result = CScriptGuard::Run(pScript, handler, opcode, isSkipped);
     if (isSkipped)
@@ -1037,6 +1089,7 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
         return result;
     }
 
+    CAutoCoop::AfterCommand(pScript, opcode);
     BuildAndSendOpcode();
     return result;
 }

@@ -37,6 +37,10 @@ void CNetworkPlayer::CreatePed(CVector position)
     plugin::Command<Commands::GET_PLAYER_CHAR>(playerId, &actorId);
 
     m_pPed = (CPlayerPed*)CPools::GetPed(actorId);
+    if (m_pPed == nullptr)
+    {
+        return;  // it will be tried again with the next position
+    }
     m_pPed->RegisterReference((CEntity**)&m_pPed);
 
     m_pPed->SetOrientation(0.0f, 0.0f, 0.0f);

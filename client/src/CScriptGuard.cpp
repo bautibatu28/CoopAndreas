@@ -1,3 +1,4 @@
+#include "eScriptCommands.h"
 #include "network/packet.h"
 #include "network/packet_types.h"
 #include "stdafx.h"
@@ -12,6 +13,7 @@
 
 static constexpr uintptr_t MAX_NULL_POINTER_OFFSET = 0x10000;  // nothing can be there in Windows
 static constexpr int MAX_REPORTS = 40;
+static constexpr int LAST_COMMAND = 0x0A4E;
 
 static int nReports = 0;
 
@@ -127,6 +129,40 @@ static void StoreNothing(CRunningScript* pScript, const SScriptCommand& command,
     }
 }
 
+template <typename Pool>
+static void FreeDeadSlots(Pool* pPool, const char* what)
+{
+    static constexpr uintptr_t VTABLE_CPLACEABLE = 0x863C40;  // the last destructor leaves it, no real entity has it
+
+    if (!pPool || !pPool->m_pObjects)
+    {
+        return;
+    }
+    for (int i = 0; i < pPool->m_nSize; i++)
+    {
+        if (pPool->IsFreeSlotAtIndex(i) || *reinterpret_cast<uintptr_t*>(&pPool->m_pObjects[i]) != VTABLE_CPLACEABLE)
+        {
+            continue;
+        }
+        pPool->SetFreeAt(i, true);
+        if (i < pPool->m_nFirstFree)
+        {
+            pPool->m_nFirstFree = i;
+        }
+        CModLog::Write("Habia un %s borrado a medias, lo termine de borrar para que no se cierre el juego", what);
+    }
+}
+
+void CScriptGuard::FreeDeadEntities()
+{
+    static_assert(sizeof(*CPools::ms_pPedPool->m_pObjects) == 0x7C4, "the size of a slot in the ped pool");
+    static_assert(sizeof(*CPools::ms_pObjectPool->m_pObjects) == 0x19C, "the size of a slot in the object pool");
+
+    FreeDeadSlots(CPools::ms_pPedPool, "personaje");
+    FreeDeadSlots(CPools::ms_pVehiclePool, "vehiculo");
+    FreeDeadSlots(CPools::ms_pObjectPool, "objeto");
+}
+
 static void Report(const char* who, int id)
 {
     CModLog::Note("%s le hablo a algo que ya no existe (%04X), salteado", who, id);
@@ -138,9 +174,32 @@ static void Report(const char* who, int id)
     }
 }
 
+static unsigned char RunCommand(CRunningScript* pScript, int opcode)
+{ return CRunningScript::CommandHandlerTable[opcode / 100](pScript, static_cast<unsigned short>(opcode)); }
+
+// It isn't in its code anymore, there is no way back
+static unsigned char TerminateLostScript(CRunningScript* pScript, int opcode)
+{
+    CModLog::Write("La mision %.8s se perdio (%04X en %p, empieza en %p). La corto para que no se cierre el juego", pScript->m_szName,
+        opcode, pScript->m_pCurrentIP, pScript->m_pBaseIP);
+
+    if (pScript->m_bIsMission)
+    {
+        memset(&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag], 0, sizeof(uint32_t));
+        RunCommand(pScript, COMMAND_MISSION_HAS_FINISHED);
+    }
+    return RunCommand(pScript, COMMAND_TERMINATE_THIS_SCRIPT);
+}
+
 unsigned char CScriptGuard::Run(CRunningScript* pScript, CommandHandler handler, int opcode, bool& isSkipped)
 {
     isSkipped = false;
+    if (opcode > LAST_COMMAND)
+    {
+        isSkipped = true;
+        return TerminateLostScript(pScript, opcode);
+    }
+
     const SScriptCommand* pCommand = FindCommand(opcode);
     if (!pCommand)
     {
@@ -170,7 +229,7 @@ void CScriptGuard::RunFromNetwork(CRunningScript* pScript, int opcode)
     {
         if (opcode < CCustomCommandMgr::MIN_CUSTOM_COMMAND)
         {
-            CRunningScript::CommandHandlerTable[opcode / 100](pScript, static_cast<unsigned short>(opcode));
+            RunCommand(pScript, opcode);
         }
         else
         {
@@ -180,6 +239,21 @@ void CScriptGuard::RunFromNetwork(CRunningScript* pScript, int opcode)
     __except (FilterNullPointer(GetExceptionInformation()->ExceptionRecord))
     {
         Report("La mision del anfitrion", opcode);
+    }
+}
+
+// They read all their parameters first, so the script can go on. Most of them are for another player, who may have just left
+void CScriptGuard::RunCustom(CRunningScript* pScript, int opcode)
+{
+    __try
+    {
+        CCustomCommandMgr::ProcessCommand(opcode, pScript);
+    }
+    __except (FilterNullPointer(GetExceptionInformation()->ExceptionRecord))
+    {
+        char name[32];
+        std::snprintf(name, sizeof(name), "La mision %.8s", pScript->m_szName);
+        Report(name, opcode);
     }
 }
 
@@ -195,6 +269,24 @@ void CScriptGuard::ProcessPacket(Packet* pPacket)
     {
         CWorld::PlayerInFocus = playerInFocus;
         Report("Un mensaje de otro jugador", type);
+        FreeDeadEntities();  // it may have been in the constructor of an entity
+    }
+}
+
+void CScriptGuard::Draw(const char* name, void (*pDraw)())
+{
+    __try
+    {
+        pDraw();
+    }
+    __except (FilterNullPointer(GetExceptionInformation()->ExceptionRecord))
+    {
+        CWorld::PlayerInFocus = 0;
+        if (nReports < MAX_REPORTS)
+        {
+            nReports++;
+            CModLog::Write("No se pudo dibujar: %s. Lo salteo para que no se cierre el juego", name);
+        }
     }
 }
 

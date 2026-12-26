@@ -1,19 +1,69 @@
 #include "stdafx.h"
 #include "CNetworkPed.h"
 #include "CChaosSync.h"
+#include "CModLog.h"
 #include <CTaskSimpleCarSetPedInAsPassenger.h>
 #include <CCarEnterExit.h>
 #include <CTaskSimpleCarSetPedOut.h>
 #include <Hooks/PedHooks.h>
 
+static constexpr int MODEL_DEFAULT_PED = 7;  // MALE01, it is always in the memory
+
+static bool IsPedModelLoaded(int modelId)
+{
+    CBaseModelInfo* pModelInfo = CModelInfo::GetModelInfo(modelId);
+    return pModelInfo && pModelInfo->GetModelType() == MODEL_INFO_PED && pModelInfo->m_pRwObject &&
+           CStreaming::ms_aInfoForModel[modelId].m_nLoadState == LOADSTATE_LOADED;
+}
+
+// The game crashes in the constructor of the pedestrian if its model isn't in the memory
+static bool LoadPedModel(int modelId, const char* specialModelName)
+{
+    if (modelId < 0 || modelId >= 20000 || !CModelInfo::GetModelInfo(modelId))
+    {
+        return false;
+    }
+
+    if (modelId >= MODEL_SPECIAL01 && modelId <= MODEL_SPECIAL10)
+    {
+        // without the name it would load a random piece of the archive
+        if (specialModelName[0] == '\0')
+        {
+            return IsPedModelLoaded(modelId);
+        }
+        CStreaming::RequestSpecialModel(modelId, specialModelName, 0);
+    }
+    else
+    {
+        CStreaming::RequestModel(modelId, 0);
+    }
+    CStreaming::LoadAllRequestedModels(false);
+    if (IsPedModelLoaded(modelId))
+    {
+        return true;
+    }
+
+    // there were too many things to load, or it was unloaded at once because nobody needed it
+    unsigned char oldFlags = CStreaming::ms_aInfoForModel[modelId].m_nFlags;
+    CStreaming::RequestModel(modelId, GAME_REQUIRED | PRIORITY_REQUEST);
+    CStreaming::LoadAllRequestedModels(true);
+    if (!(oldFlags & GAME_REQUIRED))
+    {
+        CStreaming::SetModelIsDeletable(modelId);
+        CStreaming::SetModelTxdIsDeletable(modelId);
+    }
+    return IsPedModelLoaded(modelId);
+}
+
 CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector pos, unsigned char createdBy, char specialModelName[])
 {
-    if (modelId >= 290 && modelId <= 299)
-        CStreaming::RequestSpecialModel(modelId, specialModelName, 0);
-    else
-        CStreaming::RequestModel(modelId, 0);
-
-    CStreaming::LoadAllRequestedModels(false);
+    ePedType networkPedType = pedType;
+    if (!LoadPedModel(modelId, specialModelName))
+    {
+        CModLog::Write("No se pudo cargar el personaje %d (%.7s) que mando otro jugador, pongo uno comun", modelId, specialModelName);
+        modelId = MODEL_DEFAULT_PED;
+        pedType = PED_TYPE_CIVMALE;
+    }
 
     if (pedType == PED_TYPE_COP)
     {
@@ -70,7 +120,7 @@ CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector p
     CWorld::Add(m_pPed);
 
     m_pedId = pedid;
-    m_nPedType = pedType;
+    m_nPedType = networkPedType;
     m_bSyncing = false;
     m_nCreatedBy = createdBy;
 
