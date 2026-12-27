@@ -7,7 +7,8 @@
 #include "CChaosEffects.h"
 #include "network/packets/chaos.h"
 
-// From time to time there are three options, everybody votes, and the one which wins happens to everybody at once.
+// From time to time something happens to everybody at once. It is chosen at random, or, if the host wants, there are three
+// options and everybody votes.
 //
 // The host decides everything and sends the whole state. All of them, the host too, only follow it: they begin what is in the
 // state and finish what isn't there anymore. There is nothing during the missions, one death would be enough to fail them
@@ -43,8 +44,10 @@ private:
 
     static bool IsAvailable(int effect, bool ignoreHistory);
     static std::vector<int> GetAvailable(bool ignoreHistory);
+    static bool StartRandom();
     static bool StartVote();
     static void FinishVote();
+    static uint32_t GetPause();  // from one to the next one, or to the next vote
     static void Start(int effect);
     static void StartThree();
     static void AddActive(int effect);
@@ -61,6 +64,7 @@ private:
     static inline uint32_t ms_nLastSentAt = 0;  // GetTickCount
     static inline bool ms_bChanged = false;
     static inline bool ms_bWasPaused = false;
+    static inline bool ms_bVoteMode = false;
 
     static inline int ms_nMyOption = -1;
     static inline uint32_t ms_nMyVote = 0;  // when that vote ends

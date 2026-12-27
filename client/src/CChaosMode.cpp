@@ -203,6 +203,25 @@ bool CChaosMode::StartVote()
     return true;
 }
 
+// nobody is asked, it is a surprise
+bool CChaosMode::StartRandom()
+{
+    std::vector<int> aIds = GetAvailable(false);
+    if (aIds.empty())
+    {
+        ms_aHistory.clear();
+        aIds = GetAvailable(true);
+        if (aIds.empty())
+        {
+            return false;
+        }
+    }
+    Start(aIds[rand() % aIds.size()]);
+    ms_state.nextVoteAt = g_serverTime + ms_state.intervalMs;
+    ms_bChanged = true;
+    return true;
+}
+
 void CChaosMode::CountVotes()
 {
     std::fill(std::begin(ms_state.votes), std::end(ms_state.votes), 0);
@@ -213,10 +232,13 @@ void CChaosMode::CountVotes()
     }
 }
 
+uint32_t CChaosMode::GetPause()
+{ return ms_state.intervalMs - (ms_bVoteMode ? VOTE_DURATION_MS : 0); }
+
 void CChaosMode::FinishVote()
 {
     ms_state.voting = false;
-    ms_state.nextVoteAt = g_serverTime + ms_state.intervalMs - VOTE_DURATION_MS;
+    ms_state.nextVoteAt = g_serverTime + GetPause();
     ms_bChanged = true;
 
     // something may have changed since they were chosen
@@ -324,7 +346,7 @@ void CChaosMode::ProcessHost()
                     FinishVote();
                 }
             }
-            else if (IsTimeFor(ms_state.nextVoteAt) && !StartVote())
+            else if (IsTimeFor(ms_state.nextVoteAt) && !(ms_bVoteMode ? StartVote() : StartRandom()))
             {
                 ms_state.nextVoteAt = g_serverTime + FIRST_VOTE_DELAY_MS;
             }
@@ -359,7 +381,7 @@ static void Say(const char* text)
 
 static void SayEnabled(bool isEnabled)
 {
-    Say(isEnabled ? "Modo caos prendido. Se vota con 1, 2 y 3. En las misiones se pausa solo" : "Modo caos apagado");
+    Say(isEnabled ? "Modo caos prendido. En las misiones se pausa solo" : "Modo caos apagado");
 }
 
 void CChaosMode::HandleCommand(const std::wstring& arguments)
@@ -393,7 +415,7 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
             Enable(true);
             SayEnabled(true);
         }
-        ms_state.nextVoteAt = g_serverTime + std::min(GetTimeLeft(ms_state.nextVoteAt), ms_state.intervalMs - VOTE_DURATION_MS);
+        ms_state.nextVoteAt = g_serverTime + std::min(GetTimeLeft(ms_state.nextVoteAt), GetPause());
         ms_bChanged = true;
         CChat::AddMessage("{ff7ac8}[Caos] {ffffff}Un efecto cada %u segundos", ms_state.intervalMs / 1000);
     }
@@ -403,6 +425,19 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
         ms_state.voting = false;
         ms_bChanged = true;
         Say(ms_state.mild ? "Sin los efectos que matan" : "Con todos los efectos");
+    }
+    else if (word == L"votar" || word == L"azar")
+    {
+        ms_bVoteMode = word == L"votar";
+        ms_state.voting = false;
+        if (!ms_state.enabled)
+        {
+            Enable(true);
+            SayEnabled(true);
+        }
+        ms_state.nextVoteAt = g_serverTime + FIRST_VOTE_DELAY_MS;
+        ms_bChanged = true;
+        Say(ms_bVoteMode ? "Con votacion: se elige con 1, 2 y 3. Para sacarla, /caos azar" : "Sin votacion: salen al azar");
     }
     else if (word == L"ya" || word == L"efecto")
     {
@@ -437,6 +472,7 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
     {
         Say("/caos prende y apaga. /caos 60: cada cuantos segundos. /caos ya: uno ahora");
         Say("/caos suave: sin los que matan. /caos todo: con todos. /caos efecto 60: uno por numero");
+        Say("/caos votar: se elige entre todos. /caos azar: sin votacion");
     }
 }
 
@@ -524,6 +560,7 @@ void CChaosMode::HandlePacket(const Packets::Chaos::ChaosModeState& packet)
     {
         ms_state = State();  // nothing else is sent then
     }
+    ms_bVoteMode = ms_state.enabled && (ms_bVoteMode || ms_state.voting);  // if the host leaves, it goes on in the same way
     if (ms_state.enabled != wasEnabled)
     {
         SayEnabled(ms_state.enabled);
@@ -534,6 +571,7 @@ void CChaosMode::Reset()
 {
     Stop();
     ms_aHistory.clear();
+    ms_bVoteMode = false;
 }
 
 void CChaosMode::Stop()

@@ -212,8 +212,24 @@ static char* __fastcall CAERadioTrackManager__GetRadioStationName_Hook(void* Thi
     return plugin::CallMethodAndReturn<char*, 0x4E9E10, void*, int>(This, station);
 }
 
+// The game looks for the beat of the music in the file of the track, and doesn't check if there is such a track. It does it in
+// every frame if the frame limiter is off
+static void* __fastcall CAEMP3TrackLoader__GetTrackInfo_Hook(void* This, SKIP_EDX, int track)
+{
+    static constexpr uint32_t TRACK_INFO_SIZE = 0x1F84;
+
+    void* pInfo = plugin::CallMethodAndReturn<void*, 0x4E0A70, void*, int>(This, track);
+    if (!pInfo)
+    {
+        pInfo = plugin::CallAndReturn<void*, 0x82119A, uint32_t>(TRACK_INFO_SIZE);  // the game frees it
+        memset(pInfo, 0xFF, TRACK_INFO_SIZE);  // without beats
+    }
+    return pInfo;
+}
+
 void COwnRadio::Init()
 {
+    patch::RedirectCall(0x4D8FE6, CAEMP3TrackLoader__GetTrackInfo_Hook);
     for (uintptr_t address : {0x4F1365, 0x4F13FF})
     {
         patch::RedirectCall(address, CAEUserRadioTrackManager__LoadUserTrack_Hook);
