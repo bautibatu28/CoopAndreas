@@ -14,7 +14,7 @@ static constexpr uint32_t FIRST_VOTE_DELAY_MS = 5000;
 static constexpr uint32_t RESEND_MS = 1000;
 static constexpr uint32_t INSTANT_LIFETIME_MS = 5000;  // its name is shown for so long
 static constexpr uint32_t HIGHLIGHT_MS = 3500;
-static constexpr size_t HISTORY_SIZE = 25;
+static constexpr size_t HISTORY_SIZE = 60;
 
 CChaosMode::State CChaosMode::ms_state;
 std::vector<SChaosRun> CChaosMode::ms_aRuns;

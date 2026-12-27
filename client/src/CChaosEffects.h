@@ -30,6 +30,7 @@ enum eChaosGroup
     CHAOS_GROUP_VEHICLES,
     CHAOS_GROUP_PEDS,
     CHAOS_GROUP_PLACE,
+    CHAOS_GROUP_VEHICLE_LOOK,
 };
 
 struct SChaosEffect

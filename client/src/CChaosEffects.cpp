@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "CChaosEffects.h"
 #include "CAutoCoop.h"
+#include "CChaosExtra.h"
 #include "CChaosSync.h"
+#include "CChaosTools.h"
 #include "CEmoteSync.h"
 #include "CFirstPerson.h"
 #include "CIntoxication.h"
@@ -11,6 +13,9 @@
 #include "SkinList.h"
 #include "network/packets/scripts.h"
 #include <Commands/Commands/CCommandTeleportPlayersToHostSafely.h>
+#include <deque>
+
+using namespace ChaosTools;
 
 static constexpr float NORMAL_GRAVITY = 0.008f;
 static constexpr uintptr_t GRAVITY_ADDRESS = 0x863984;
@@ -19,11 +24,6 @@ static constexpr uintptr_t NIGHT_VISION_ADDRESS = 0xC402B8;
 static constexpr uintptr_t INFRARED_VISION_ADDRESS = 0xC402B9;
 static constexpr uintptr_t DISPLAY_HUD_ADDRESS = 0xA444A0;        // CTheScripts::bDisplayHud
 static constexpr uintptr_t DONT_DISPLAY_RADAR_ADDRESS = 0xBAA3FB;  // CHud::bScriptDontDisplayRadar
-
-static constexpr int PED_CREATED_BY_GAME = 1;
-
-static constexpr int MIN_FREE_VEHICLES = 35;  // out of 110
-static constexpr uint32_t FALL_PROOF_MAX_MS = 25000;
 
 enum eCheatFlag
 {
@@ -50,6 +50,13 @@ enum eControlsMode
     CONTROLS_TRIGGER,
     CONTROLS_NONE,
     CONTROLS_TIRED,
+    CONTROLS_LOCKED_WHEEL,
+    CONTROLS_CRAZY_WHEEL,
+    CONTROLS_HANDBRAKE,
+    CONTROLS_FAULTY_PEDAL,
+    CONTROLS_DELAYED,
+    CONTROLS_PACIFIST,
+    CONTROLS_LOOK_BACK,
 };
 
 enum eScreenMode
@@ -60,6 +67,13 @@ enum eScreenMode
     SCREEN_DARK,
     SCREEN_PHONE,
     SCREEN_BOUNCING_BOX,
+    SCREEN_NEGATIVE,
+    SCREEN_SLEEPY,
+    SCREEN_KEYHOLE,
+    SCREEN_SLIT,
+    SCREEN_DISCO,
+    SCREEN_OLD_TV,
+    SCREEN_SNOW,
 };
 
 enum eBodyMode
@@ -68,6 +82,12 @@ enum eBodyMode
     BODY_BIG_HEAD,
     BODY_GIANT,
     BODY_DWARF,
+    BODY_WIDE,
+    BODY_FLAT,
+    BODY_PAPER,
+    BODY_TALL,
+    BODY_ON_HEAD,
+    BODY_INVISIBLE,
 };
 
 static int nControls = CONTROLS_NORMAL;
@@ -78,337 +98,13 @@ static int nBody = BODY_NORMAL;
 static constexpr int ROLL_NONE = 0;
 static constexpr int ROLL_UPSIDE_DOWN = 1;
 static constexpr int ROLL_DIZZY = 2;
+static constexpr int ROLL_SIDEWAYS = 3;
+static constexpr int ROLL_SPINNING = 4;
 static int nRoll = ROLL_NONE;
 static float fRoll = 0.0f;
 
-// The player
-
-static CPlayerPed* GetPlayer()
-{
-    CPlayerPed* pPed = FindPlayerPed(0);
-    return pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->m_pPlayerData && pPed->IsAlive() ? pPed : nullptr;
-}
-
-static bool IsInVehicle(CPed* pPed)
-{ return pPed->m_nPedFlags.bInVehicle && pPed->m_pVehicle; }
-
-static CVehicle* GetDrivenVehicle(CPed* pPed)
-{ return IsInVehicle(pPed) && pPed->m_pVehicle->m_pDriver == pPed ? pPed->m_pVehicle : nullptr; }
-
-static bool IsSwimming(CPed* pPed)
-{ return pPed->m_pIntelligence->GetTaskSwim() != nullptr; }
-
-static float GetDistance(const CVector& a, const CVector& b)
-{ return (a - b).Magnitude(); }
-
-// the other players and this one, only the ones who are alive
-static std::vector<std::pair<uint32_t, CPlayerPed*>> GetPlayers()
-{
-    std::vector<std::pair<uint32_t, CPlayerPed*>> aPlayers;
-    if (CPlayerPed* pPed = GetPlayer())
-    {
-        aPlayers.emplace_back(CNetworkPlayerManager::m_localPlayerId.value(), pPed);
-    }
-    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
-    {
-        CPlayerPed* pPed = pNetworkPlayer->m_pPed;
-        if (pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->IsAlive())
-        {
-            aPlayers.emplace_back(pNetworkPlayer->m_playerId.value(), pPed);
-        }
-    }
-    std::sort(aPlayers.begin(), aPlayers.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    return aPlayers;
-}
-
-static CPlayerPed* FindNearestPlayer(const CVector& position, float maxDistance, CVehicle* pNotInVehicle = nullptr)
-{
-    CPlayerPed* pNearest = nullptr;
-    for (const auto& player : GetPlayers())
-    {
-        if (pNotInVehicle && IsInVehicle(player.second) && player.second->m_pVehicle == pNotInVehicle)
-        {
-            continue;
-        }
-        float distance = GetDistance(player.second->GetPosition(), position);
-        if (distance < maxDistance)
-        {
-            maxDistance = distance;
-            pNearest = player.second;
-        }
-    }
-    return pNearest;
-}
-
-// Nobody would survive most of the effects otherwise. It is kept until the player is on the ground again
-
-static uint32_t nFallProofUntil = 0;
-static bool bFallProof = false;
-static bool bInvincible = false;
-static bool bProofsChanged = false;
-static uint32_t aSavedProofs[5];
-
-static void ProtectFromFall(uint32_t durationMs)
-{
-    uint32_t until = GetTickCount() + durationMs;
-    if (!bFallProof || static_cast<int32_t>(until - nFallProofUntil) > 0)
-    {
-        nFallProofUntil = until;
-    }
-    bFallProof = true;
-}
-
-static void ProcessProofs()
-{
-    CPlayerPed* pPed = FindPlayerPed(0);
-    if (!pPed || !pPed->m_pIntelligence)
-    {
-        return;
-    }
-    auto& flags = pPed->m_nPhysicalFlags;
-
-    if (bFallProof)
-    {
-        int32_t passed = static_cast<int32_t>(GetTickCount() - nFallProofUntil);
-        bool isDown = pPed->m_nPedFlags.bIsStanding || pPed->m_nPedFlags.bInVehicle || IsSwimming(pPed) || !pPed->IsAlive();
-        if (passed > static_cast<int32_t>(FALL_PROOF_MAX_MS) || (passed > 0 && isDown))
-        {
-            bFallProof = false;
-        }
-    }
-
-    bool isNeeded = bFallProof || bInvincible;
-    if (isNeeded && !bProofsChanged)
-    {
-        aSavedProofs[0] = flags.bCollisionProof;
-        aSavedProofs[1] = flags.bBulletProof;
-        aSavedProofs[2] = flags.bFireProof;
-        aSavedProofs[3] = flags.bMeleeProof;
-        aSavedProofs[4] = flags.bExplosionProof;
-    }
-    if (isNeeded || bProofsChanged)
-    {
-        flags.bCollisionProof = isNeeded ? 1 : aSavedProofs[0];
-        flags.bBulletProof = bInvincible ? 1 : aSavedProofs[1];
-        flags.bFireProof = bInvincible ? 1 : aSavedProofs[2];
-        flags.bMeleeProof = bInvincible ? 1 : aSavedProofs[3];
-        flags.bExplosionProof = bInvincible ? 1 : aSavedProofs[4];
-    }
-    bProofsChanged = isNeeded;
-}
-
-// Vehicles and pedestrians
-
-static bool IsTrain(CVehicle* pVehicle)
-{ return pVehicle->m_nVehicleType == VEHICLE_TRAIN; }
-
-// The ones which this player moves, the others would put them back
-template <typename Function>
-static void ForEachOwnVehicle(float maxDistance, Function function)
-{
-    CPlayerPed* pPlayer = GetPlayer();
-    if (!pPlayer)
-    {
-        return;
-    }
-    CVector center = pPlayer->GetPosition();
-
-    std::vector<CVehicle*> aVehicles;
-    for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
-    {
-        CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
-        if (!pVehicle || !pVehicle->m_matrix || IsTrain(pVehicle) || pVehicle->m_nStatus == STATUS_WRECKED ||
-            pVehicle->m_bIsStaticWaitingForCollision || GetDistance(pVehicle->GetPosition(), center) > maxDistance)
-        {
-            continue;
-        }
-        bool isOwn = pNetworkVehicle->m_bSyncing;
-        if (pVehicle->m_pDriver && pVehicle->m_pDriver->IsPlayer())
-        {
-            isOwn = pVehicle->m_pDriver == pPlayer;
-        }
-        if (isOwn)
-        {
-            aVehicles.push_back(pVehicle);
-        }
-    }
-    for (CVehicle* pVehicle : aVehicles)
-    {
-        function(pVehicle);
-    }
-}
-
-// the parked ones don't move at all, and the traffic far away moves along its path without any physics
-static void WakeUp(CVehicle* pVehicle)
-{
-    if (pVehicle->m_nStatus == STATUS_SIMPLE)
-    {
-        CCarCtrl::SwitchVehicleToRealPhysics(pVehicle);
-    }
-    if (pVehicle->m_bIsStatic)
-    {
-        pVehicle->SetIsStatic(false);
-        pVehicle->AddToMovingList();
-    }
-}
-
-static bool IsRandomPed(CPed* pPed)
-{
-    return pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->IsAlive() && !pPed->IsPlayer() &&
-           pPed->m_nCreatedBy == PED_CREATED_BY_GAME;
-}
-
-template <typename Function>
-static void ForEachOwnPed(float maxDistance, Function function)
-{
-    CPlayerPed* pPlayer = GetPlayer();
-    if (!pPlayer)
-    {
-        return;
-    }
-    CVector center = pPlayer->GetPosition();
-
-    std::vector<CPed*> aPeds;
-    for (CNetworkPed* pNetworkPed : CNetworkPedManager::m_pPeds)
-    {
-        CPed* pPed = pNetworkPed->m_pPed;
-        if (pNetworkPed->m_bSyncing && IsRandomPed(pPed) && !IsInVehicle(pPed) &&
-            GetDistance(pPed->GetPosition(), center) <= maxDistance)
-        {
-            aPeds.push_back(pPed);
-        }
-    }
-    for (CPed* pPed : aPeds)
-    {
-        function(pPed);
-    }
-}
-
-static void Launch(CPed* pPed, float speed)
-{
-    if (IsInVehicle(pPed) || IsSwimming(pPed) || pPed->m_nPhysicalFlags.bAttachedToEntity)
-    {
-        return;
-    }
-    // while it is on the ground, the game doesn't let it go up
-    pPed->m_nPedFlags.bIsStanding = false;
-    pPed->m_nPedFlags.bWasStanding = false;
-    pPed->m_vecMoveSpeed.z = std::max(pPed->m_vecMoveSpeed.z, speed);
-}
-
-static void Launch(CVehicle* pVehicle, float speed)
-{
-    WakeUp(pVehicle);
-    pVehicle->m_vecMoveSpeed.z = std::max(pVehicle->m_vecMoveSpeed.z, speed);
-}
-
-static float GetRandom(float from, float to)
-{ return from + (to - from) * static_cast<float>(rand()) / static_cast<float>(RAND_MAX); }
-
-// the same for everybody
-static uint32_t Roll(const SChaosRun& run, uint32_t salt)
-{ return CChaosSync::Mix(CChaosSync::Mix(run.seed, 0x51A7), salt); }
-
-static float Roll(const SChaosRun& run, uint32_t salt, float from, float to)
-{ return from + (to - from) * static_cast<float>(Roll(run, salt) % 10000) / 9999.0f; }
-
-// true - it is time to do it once more
-static bool IsStep(SChaosRun& run, uint32_t intervalMs)
-{
-    if (run.elapsed < run.nextStepAt)
-    {
-        return false;
-    }
-    // the player who has just joined doesn't do all the previous ones at once
-    run.stepCount = static_cast<int>(run.elapsed / intervalMs);
-    run.nextStepAt = (run.stepCount + 1) * intervalMs;
-    return true;
-}
-
-static bool LoadModel(int model)
-{
-    if (!CModelInfo::ms_modelInfoPtrs[model])
-    {
-        return false;
-    }
-    if (CStreaming::ms_aInfoForModel[model].m_nLoadState == LOADSTATE_LOADED)
-    {
-        return true;
-    }
-    unsigned char oldFlags = CStreaming::ms_aInfoForModel[model].m_nFlags;
-    CStreaming::RequestModel(model, GAME_REQUIRED);
-    CStreaming::LoadAllRequestedModels(false);
-    if (!(oldFlags & GAME_REQUIRED))
-    {
-        CStreaming::SetModelIsDeletable(model);
-        CStreaming::SetModelTxdIsDeletable(model);
-    }
-    return CStreaming::ms_aInfoForModel[model].m_nLoadState == LOADSTATE_LOADED;
-}
-
-static bool GiveWeapon(CPed* pPed, int weapon, int ammo)
-{
-    int model = CUtil::GetWeaponModelById(static_cast<unsigned char>(weapon));
-    if (model <= 0 || !LoadModel(model))
-    {
-        return false;
-    }
-    int handle = CPools::GetPedRef(pPed);
-    Command<Commands::GIVE_WEAPON_TO_CHAR>(handle, weapon, ammo);
-    Command<Commands::SET_CURRENT_CHAR_WEAPON>(handle, weapon);
-    return true;
-}
-
-static bool CanCreateVehicle()
-{ return static_cast<int>(CPools::ms_pVehiclePool->GetNoOfFreeSpaces()) >= MIN_FREE_VEHICLES; }
-
-// The same as what the traffic consists of, so the game deletes it when everybody is far away
-static CVehicle* CreateVehicle(int model, const CVector& position, float heading)
-{
-    if (!CanCreateVehicle() || !LoadModel(model))
-    {
-        return nullptr;
-    }
-    CVehicle* pVehicle = CCarCtrl::GetNewVehicleDependingOnCarModel(model, RANDOM_VEHICLE);
-    if (!pVehicle)
-    {
-        return nullptr;
-    }
-    pVehicle->SetPosn(position);
-    pVehicle->SetOrientation(0.0f, 0.0f, heading);
-    pVehicle->m_nStatus = STATUS_ABANDONED;
-    pVehicle->m_eDoorLock = DOORLOCK_UNLOCKED;
-    CNetworkVehicle::CreateHosted(pVehicle);
-    CWorld::Add(pVehicle);
-    return pVehicle;
-}
-
-static void Explode(const CVector& position)
-{
-    // CExplosion::AddExplosion of the SDK sends a pointer to the position, but the game wants the position itself
-    plugin::Call<0x736A50, CEntity*, CEntity*, int, CVector, unsigned int, unsigned char, float, unsigned char>(
-        nullptr, nullptr, EXPLOSION_GRENADE, position, 0, 1, 0.6f, 0);
-}
-
-static bool IsOutside(CPed* pPed)
-{ return pPed->m_nAreaCode == 0; }
-
-static void Teleport(CPlayerPed* pPed, const CVector& position)
-{
-    if (IsInVehicle(pPed))
-    {
-        Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(CPools::GetPedRef(pPed), position.x, position.y, position.z);
-    }
-    Command<Commands::REQUEST_COLLISION>(position.x, position.y);
-    pPed->Teleport(position, false);
-    pPed->UpdateRwMatrix();
-}
-
 static bool& GetCheat(int cheat)
 { return *reinterpret_cast<bool*>(CHEATS_ADDRESS + cheat); }
-
-static int GetParam(const SChaosRun& run)
-{ return CChaosEffects::Find(run.id)->param; }
 
 // The effects
 
@@ -437,6 +133,17 @@ static void ProcessGravity(SChaosRun& run)
     ProtectFromFall(4000);
 }
 
+// without a push nobody would leave the ground
+static void BeginNoGravity(SChaosRun&)
+{
+    if (CPlayerPed* pPed = GetPlayer())
+    {
+        Launch(pPed, 0.12f);
+    }
+    ForEachOwnPed(80.0f, [](CPed* pOther) { Launch(pOther, GetRandom(0.06f, 0.16f)); });
+    ForEachOwnVehicle(90.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.05f, 0.12f)); });
+}
+
 static void EndGravity(SChaosRun&)
 { patch::SetFloat(GRAVITY_ADDRESS, NORMAL_GRAVITY); }
 
@@ -446,8 +153,18 @@ static void ProcessTimeScale(SChaosRun& run)
 static void EndTimeScale(SChaosRun&)
 { CTimer::ms_fTimeScale = 1.0f; }
 
+struct SPastControls
+{
+    uint32_t time;
+    CControllerState state;
+};
+static std::deque<SPastControls> aPastControls;
+
 static void BeginControls(SChaosRun& run)
-{ nControls = GetParam(run); }
+{
+    nControls = GetParam(run);
+    aPastControls.clear();
+}
 
 static void EndControls(SChaosRun&)
 { nControls = CONTROLS_NORMAL; }
@@ -631,12 +348,6 @@ static void EndDisco(SChaosRun&)
     aPaints.clear();
 }
 
-static bool HasWheels(CVehicle* pVehicle)
-{
-    eVehicleType type = CUtil::GetVehicleType(pVehicle);
-    return type == VEHICLE_AUTOMOBILE || type == VEHICLE_MTRUCK || type == VEHICLE_QUAD || type == VEHICLE_BIKE;
-}
-
 static void BeginBurstTyres(SChaosRun&)
 {
     ForEachOwnVehicle(60.0f,
@@ -756,10 +467,10 @@ static void EndDrunk(SChaosRun& run)
 }
 
 static void BeginInvincible(SChaosRun&)
-{ bInvincible = true; }
+{ SetInvincible(true); }
 
 static void EndInvincible(SChaosRun&)
-{ bInvincible = false; }
+{ SetInvincible(false); }
 
 static void BeginOneTouch(SChaosRun& run)
 {
@@ -1105,6 +816,12 @@ static void BeginFakeMissionPassed(SChaosRun&)
     Command<Commands::PLAY_MISSION_PASSED_TUNE>(1);
 }
 
+static void BeginFakeMissionFailed(SChaosRun&)
+{
+    static char text[] = "~r~MISION FALLADA!";
+    CMessages::AddBigMessage(text, 5000, 0);
+}
+
 // The host tells everybody where to go
 
 static void SendTo(uint32_t playerid, const CVector& position)
@@ -1263,18 +980,65 @@ static const SChaosEffect aEffects[] = {
     {72, L"Cartel que rebota", 25 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_BOUNCING_BOX},
     {73, L"Sin mapa ni nada", 40 * S, CHAOS_GROUP_NONE, false, nullptr, ProcessNoHud, EndNoHud},
     {74, L"Misi\u00F3n superada (mentira)", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionPassed, nullptr, nullptr},
+    {76, L"C\u00E1mara de costado", 25 * S, CHAOS_GROUP_CAMERA, false, BeginRoll, nullptr, EndRoll, ROLL_SIDEWAYS},
+    {77, L"C\u00E1mara trompo", 15 * S, CHAOS_GROUP_CAMERA, false, BeginRoll, nullptr, EndRoll, ROLL_SPINNING},
+    {81, L"Colores al rev\u00E9s", 25 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_NEGATIVE},
+    {82, L"Se te cierran los ojos", 30 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_SLEEPY},
+    {83, L"Mirando por el agujerito", 25 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_KEYHOLE},
+    {84, L"Mirando por la rendija", 20 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_SLIT},
+    {85, L"Luces de boliche", 30 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_DISCO},
+    {86, L"Tele vieja", 30 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_OLD_TV},
+    {87, L"Nieva en Los Santos", 45 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_SNOW},
+    {90, L"Todos anchos", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_WIDE},
+    {91, L"Todos aplastados", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_FLAT},
+    {92, L"Todos de papel", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_PAPER},
+    {93, L"Flacos y altos", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_TALL},
+    {94, L"Gente invisible", 30 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_INVISIBLE},
+    {95, L"Todos de cabeza", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_ON_HEAD},
+    {109, L"Volante trabado", 8 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls, CONTROLS_LOCKED_WHEEL},
+    {110, L"Volante loco", 20 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls, CONTROLS_CRAZY_WHEEL},
+    {111, L"Freno de mano puesto", 8 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls,
+        CONTROLS_HANDBRAKE},
+    {112, L"Falla el acelerador", 25 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls,
+        CONTROLS_FAULTY_PEDAL},
+    {113, L"Controles con retraso", 15 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls,
+        CONTROLS_DELAYED},
+    {114, L"Pacifistas: nadie dispara", 25 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls,
+        CONTROLS_PACIFIST},
+    {115, L"\u00A1Mir\u00E1 atr\u00E1s!", 8 * S, CHAOS_GROUP_CONTROLS, false, BeginControls, nullptr, EndControls,
+        CONTROLS_LOOK_BACK},
+    {116, L"Gravedad cero", 12 * S, CHAOS_GROUP_GRAVITY, false, BeginNoGravity, ProcessGravity, EndGravity, 3},
+    {117, L"Todo pesa el doble", 25 * S, CHAOS_GROUP_GRAVITY, false, nullptr, ProcessGravity, EndGravity, 200},
+    {124, L"Peatones con matafuegos", 35 * S, CHAOS_GROUP_PEDS, false, BeginAngryPeds, ProcessAngryPeds, EndAngryPeds,
+        WEAPON_EXTINGUISHER},
+    {125, L"Peatones con minigun", 25 * S, CHAOS_GROUP_PEDS, true, BeginAngryPeds, ProcessAngryPeds, EndAngryPeds,
+        WEAPON_MINIGUN},
+    {131, L"Misi\u00F3n fallada (mentira)", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionFailed, nullptr, nullptr},
     {CChaosEffects::EFFECT_THREE_AT_ONCE, L"\u00A1Tres a la vez!", 0, CHAOS_GROUP_NONE, false, nullptr, nullptr, nullptr},
 };
 
+static const std::vector<SChaosEffect>& GetTable()
+{
+    static const std::vector<SChaosEffect> aAll = []
+    {
+        std::vector<SChaosEffect> aTable(std::begin(aEffects), std::end(aEffects));
+        int count = 0;
+        const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
+        aTable.insert(aTable.end(), pExtra, pExtra + count);
+        return aTable;
+    }();
+    return aAll;
+}
+
 const SChaosEffect* CChaosEffects::GetAll(int& count)
 {
-    count = static_cast<int>(std::size(aEffects));
-    return aEffects;
+    count = static_cast<int>(GetTable().size());
+    return GetTable().data();
 }
 
 const SChaosEffect* CChaosEffects::Find(int id)
 {
-    for (const SChaosEffect& effect : aEffects)
+    for (const SChaosEffect& effect : GetTable())
     {
         if (effect.id == id)
         {
@@ -1324,16 +1088,38 @@ static void ScaleBone(RwMatrix* pMatrix, const RwV3d& center, float scale)
     pMatrix->pos.z = center.z + (position.z - center.z) * scale;
 }
 
+// to the sides, forward and up
+static CVector GetBodyScale()
+{
+    switch (nBody)
+    {
+        case BODY_GIANT:
+            return CVector(1.8f, 1.8f, 1.8f);
+        case BODY_DWARF:
+            return CVector(0.5f, 0.5f, 0.5f);
+        case BODY_WIDE:
+            return CVector(2.3f, 1.5f, 1.0f);
+        case BODY_FLAT:
+            return CVector(1.35f, 1.35f, 0.3f);
+        case BODY_PAPER:
+            return CVector(1.0f, 0.05f, 1.0f);
+        case BODY_TALL:
+            return CVector(0.6f, 0.6f, 1.75f);
+        case BODY_ON_HEAD:
+            return CVector(-1.0f, 1.0f, -1.0f);
+        default:
+            return CVector(1.0f, 1.0f, 1.0f);
+    }
+}
+
 static void ScaleBody(CPed* pPed)
 {
     static constexpr int BONE_HEAD = 5;
     static constexpr int aHeadBones[] = {BONE_HEAD, 6, 7, 8};  // and what is on it: the eyebrows and the jaw
     static constexpr float HEAD_SCALE = 2.6f;
-    static constexpr float GIANT_SCALE = 1.8f;
-    static constexpr float DWARF_SCALE = 0.5f;
     static constexpr float FEET = 1.0f;  // how far the ground is from the center of the ped
 
-    if (nBody == BODY_NORMAL || !pPed->m_matrix)
+    if (nBody == BODY_NORMAL || nBody == BODY_INVISIBLE || !pPed->m_matrix)
     {
         return;
     }
@@ -1371,16 +1157,24 @@ static void ScaleBody(CPed* pPed)
         return;
     }
 
-    CVector position = pPed->GetPosition();
-    RwV3d center = {position.x, position.y, IsInVehicle(pPed) ? position.z : position.z - FEET};
+    CVector center = pPed->GetPosition();
+    if (!IsInVehicle(pPed) && nBody != BODY_ON_HEAD)
+    {
+        center.z -= FEET;
+    }
+    CVector scale = GetBodyScale();
     for (int i = 0; i < pHierarchy->numNodes; i++)
     {
-        ScaleBone(&pMatrices[i], center, nBody == BODY_GIANT ? GIANT_SCALE : DWARF_SCALE);
+        Deform(&pMatrices[i], *pPed->m_matrix, center, scale);
     }
 }
 
 static void DrawBody(CPed* pPed, uintptr_t function)
 {
+    if (nBody == BODY_INVISIBLE)
+    {
+        return;
+    }
     ScaleBody(pPed);
     reinterpret_cast<void(__thiscall*)(CPed*)>(function)(pPed);
 }
@@ -1398,10 +1192,15 @@ void CChaosEffects::Init()
     CEntity__Render_ptr[1] = injector::GetBranchDestination(0x5E780A).as_int();
     patch::RedirectCall(0x5E77FC, CPed__Render_NightVision_Hook);
     patch::RedirectCall(0x5E780A, CPed__Render_Hook);
+
+    CChaosExtra::Init();
 }
 
 void CChaosEffects::BeginFrame()
-{ RestoreBodies(); }
+{
+    RestoreBodies();
+    CChaosExtra::RestoreVehicles();
+}
 
 void CChaosEffects::EndFrame()
 { ProcessProofs(); }
@@ -1409,6 +1208,8 @@ void CChaosEffects::EndFrame()
 // CCamera::CalculateDerivedValues, after the first person
 void CChaosEffects::MoveCamera(CCamera* pCamera)
 {
+    CChaosExtra::MoveCamera(pCamera);
+
     float target = 0.0f;
     if (nRoll == ROLL_UPSIDE_DOWN)
     {
@@ -1417,6 +1218,15 @@ void CChaosEffects::MoveCamera(CCamera* pCamera)
     else if (nRoll == ROLL_DIZZY)
     {
         target = 0.6f * sinf(GetTickCount() / 1000.0f * 1.1f);
+    }
+    else if (nRoll == ROLL_SIDEWAYS)
+    {
+        target = static_cast<float>(M_PI) * 0.5f;
+    }
+    else if (nRoll == ROLL_SPINNING)
+    {
+        fRoll = remainderf(fRoll + CTimer::ms_fTimeStep * 0.03f, static_cast<float>(M_PI) * 2.0f);
+        target = fRoll;  // when it ends, it goes back along the shortest way
     }
     fRoll += (target - fRoll) * std::min(CTimer::ms_fTimeStep * 0.09f, 1.0f);
     if (nRoll == ROLL_NONE && fabsf(fRoll) < 0.01f)
@@ -1437,14 +1247,36 @@ void CChaosEffects::MoveCamera(CCamera* pCamera)
     matrix.at = CVector(up.x * c - right.x * s, up.y * c - right.y * s, up.z * c - right.z * s);
 }
 
+static void DelayControls(CControllerState& state, uint32_t now)
+{
+    static constexpr uint32_t DELAY_MS = 450;
+
+    aPastControls.push_back({now, state});
+    CControllerState delayed{};  // there is nothing to repeat yet
+    while (!aPastControls.empty() && now - aPastControls.front().time >= DELAY_MS)
+    {
+        delayed = aPastControls.front().state;
+        if (aPastControls.size() < 2 || now - aPastControls[1].time < DELAY_MS)
+        {
+            break;  // it goes on until the next one
+        }
+        aPastControls.pop_front();
+    }
+    // the menu answers at once
+    delayed.Start = state.Start;
+    delayed.Select = state.Select;
+    state = delayed;
+}
+
 // after CPad::UpdatePads
 void CChaosEffects::ModifyControls()
 {
+    CPad* pPad = CPad::GetPad(0);
+    CChaosExtra::ReadControls(pPad);
     if (nControls == CONTROLS_NORMAL && !bHorn)
     {
         return;
     }
-    CPad* pPad = CPad::GetPad(0);
     CPlayerPed* pPed = GetPlayer();
     if (!pPed || pPad->DisablePlayerControls != 0 || CCutsceneMgr::ms_running || FrontEndMenuManager.m_bMenuActive)
     {
@@ -1515,6 +1347,53 @@ void CChaosEffects::ModifyControls()
                 state.ButtonSquare = 0;
             }
             break;
+        case CONTROLS_LOCKED_WHEEL:
+            if (isDriving)
+            {
+                state.LeftStickX = 0;
+            }
+            break;
+        case CONTROLS_CRAZY_WHEEL:
+            if (isDriving)
+            {
+                float time = now / 1000.0f;
+                float push = 95.0f * sinf(time * 2.3f) + 55.0f * sinf(time * 5.1f);
+                state.LeftStickX = static_cast<short>(std::clamp(state.LeftStickX * 0.6f + push, -128.0f, 127.0f));
+            }
+            break;
+        case CONTROLS_HANDBRAKE:
+            if (isDriving)
+            {
+                state.RightShoulder1 = 255;
+            }
+            break;
+        case CONTROLS_FAULTY_PEDAL:
+            if (isDriving && now % 1700 < 750)
+            {
+                state.ButtonCross = 0;
+            }
+            break;
+        case CONTROLS_DELAYED:
+            DelayControls(state, now);
+            break;
+        case CONTROLS_PACIFIST:
+            state.ButtonCircle = 0;
+            if (isInVehicle)
+            {
+                state.LeftShoulder1 = 0;
+            }
+            break;
+        case CONTROLS_LOOK_BACK:
+            if (isInVehicle)
+            {
+                state.LeftShoulder2 = 255;
+                state.RightShoulder2 = 255;
+            }
+            else
+            {
+                state.ShockButtonR = 255;
+            }
+            break;
     }
 }
 
@@ -1537,10 +1416,86 @@ static void DrawBouncingBox()
         static_cast<int>(y + (height - CDXFont::m_fFontSize) / 2), LABEL, D3DCOLOR_ARGB(255, 255, 255, 255));
 }
 
+// what is drawn is taken away from white
+static void DrawNegative(const CRect& whole)
+{
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, reinterpret_cast<void*>(rwBLENDINVDESTCOLOR));
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, reinterpret_cast<void*>(rwBLENDZERO));
+    CSprite2d::DrawRect(whole, CRGBA(255, 255, 255, 254));  // with 255 the game turns the blending off
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, reinterpret_cast<void*>(rwBLENDSRCALPHA));
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, reinterpret_cast<void*>(rwBLENDINVSRCALPHA));
+}
+
+static void DrawSleepy(float width, float height, float time)
+{
+    static constexpr float PERIOD = 5.0f;
+
+    // open for a while, then the eyelids fall slowly, and they open at once
+    float phase = fmodf(time, PERIOD);
+    float closed = phase < 1.6f ? 0.0f : (phase < 4.3f ? (phase - 1.6f) / 2.7f : 1.0f - (phase - 4.3f) / 0.7f);
+    float lid = height * 0.5f * std::clamp(closed, 0.0f, 1.0f);
+    DrawBox(0.0f, 0.0f, width, lid, CRGBA(0, 0, 0, 255));
+    DrawBox(0.0f, height - lid, width, lid, CRGBA(0, 0, 0, 255));
+}
+
+static void DrawKeyhole(float width, float height)
+{
+    static constexpr int STRIPS = 60;
+
+    float radius = height * 0.27f;
+    float centerX = width * 0.5f;
+    float centerY = height * 0.5f;
+    DrawBox(0.0f, 0.0f, width, centerY - radius, CRGBA(0, 0, 0, 255));
+    DrawBox(0.0f, centerY + radius, width, height - centerY - radius, CRGBA(0, 0, 0, 255));
+    float strip = radius * 2.0f / STRIPS;
+    for (int i = 0; i < STRIPS; i++)
+    {
+        float y = centerY - radius + strip * i;
+        float distance = y + strip * 0.5f - centerY;
+        float half = sqrtf(std::max(radius * radius - distance * distance, 0.0f));
+        DrawBox(0.0f, y, centerX - half, strip + 1.0f, CRGBA(0, 0, 0, 255));
+        DrawBox(centerX + half, y, width - centerX - half, strip + 1.0f, CRGBA(0, 0, 0, 255));
+    }
+}
+
+static void DrawOldTv(float width, float height, float time)
+{
+    static constexpr int LINES = 180;
+
+    float line = height / LINES;
+    for (int i = 0; i < LINES; i++)
+    {
+        DrawBox(0.0f, line * i, width, line * 0.45f, CRGBA(0, 0, 0, 105));
+    }
+    float bar = height * 0.16f;
+    DrawBox(0.0f, fmodf(time * height * 0.22f, height + bar) - bar, width, bar, CRGBA(255, 255, 255, 22));
+    DrawBox(0.0f, 0.0f, width, height, CRGBA(120, 95, 40, 60));
+}
+
+static void DrawSnow(float width, float height, float time)
+{
+    static constexpr int FLAKES = 130;
+
+    for (int i = 0; i < FLAKES; i++)
+    {
+        uint32_t hash = CChaosSync::Mix(0x5A0F, i);
+        float size = height * (0.0022f + 0.0014f * (hash % 4));
+        float speed = 0.09f + 0.05f * (hash % 4);  // the big ones are closer, so they are faster
+        float x = static_cast<float>(hash / 7 % 1000) / 1000.0f + 0.02f * sinf(time * 0.8f + i);
+        float y = fmodf(static_cast<float>(hash / 7000 % 1000) / 1000.0f + time * speed, 1.0f);
+        DrawBox(x * width, y * height, size, size, CRGBA(255, 255, 255, 215));
+    }
+}
+
 void CChaosEffects::DrawScreen()
 {
     // everything has been drawn, the game may use the skeletons again
     RestoreBodies();
+    CChaosExtra::RestoreVehicles();
+    if (!CCutsceneMgr::ms_running && !FrontEndMenuManager.m_bMenuActive)
+    {
+        CChaosExtra::Draw();
+    }
 
     if (nScreen == SCREEN_NORMAL || CCutsceneMgr::ms_running || FrontEndMenuManager.m_bMenuActive)
     {
@@ -1549,6 +1504,7 @@ void CChaosEffects::DrawScreen()
 
     float width = static_cast<float>(RsGlobal.maximumWidth);
     float height = static_cast<float>(RsGlobal.maximumHeight);
+    float time = GetTickCount() % 3600000 / 1000.0f;
     CRect whole(0.0f, 0.0f, width, height);
     switch (nScreen)
     {
@@ -1571,6 +1527,35 @@ void CChaosEffects::DrawScreen()
         }
         case SCREEN_BOUNCING_BOX:
             DrawBouncingBox();
+            break;
+        case SCREEN_NEGATIVE:
+            DrawNegative(whole);
+            break;
+        case SCREEN_SLEEPY:
+            DrawSleepy(width, height, time);
+            break;
+        case SCREEN_KEYHOLE:
+            DrawKeyhole(width, height);
+            break;
+        case SCREEN_SLIT:
+        {
+            float side = height * 0.39f;
+            DrawBox(0.0f, 0.0f, width, side, CRGBA(0, 0, 0, 255));
+            DrawBox(0.0f, height - side, width, side, CRGBA(0, 0, 0, 255));
+            break;
+        }
+        case SCREEN_DISCO:
+        {
+            // slowly: the fast lights are bad for some people
+            auto channel = [&](float phase) { return static_cast<uint8_t>(128.0f + 125.0f * sinf(time * 1.6f + phase)); };
+            CSprite2d::DrawRect(whole, CRGBA(channel(0.0f), channel(2.1f), channel(4.2f), 75));
+            break;
+        }
+        case SCREEN_OLD_TV:
+            DrawOldTv(width, height, time);
+            break;
+        case SCREEN_SNOW:
+            DrawSnow(width, height, time);
             break;
     }
 }

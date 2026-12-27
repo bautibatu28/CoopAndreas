@@ -12,7 +12,11 @@ using namespace TeamUtil;
 
 // the variables of the mission of the races
 static constexpr int LOCAL_STAGE = 49;  // 7 - on the grid, 8-10 - 3, 2, 1, 11 - go, 12 - racing, 13 - over
+static constexpr int LOCAL_IS_OUT = 207;  // the host has left his vehicle, he has 25 seconds to come back
 static constexpr int LOCAL_INTERIOR = 221;
+static constexpr int LOCAL_AHEAD = 229;   // how many are in front of the host
+static constexpr int LOCAL_NEXT = 257;    // the number of the next point, 0 - the place on the grid
+static constexpr int LOCAL_LAP = 273;
 static constexpr int LOCAL_HOST = 442;  // the place of the host in the arrays
 static constexpr int LOCAL_POINT_X = 331;
 static constexpr int LOCAL_POINT_Y = 347;
@@ -29,6 +33,16 @@ static constexpr uint32_t POINT_RESEND_MS = 2500;
 static constexpr uint32_t LOST_MS = 6000;
 static constexpr uint32_t MAX_FROZEN_MS = 9000;
 static constexpr uint32_t MIN_FREE_VEHICLES = 6;
+
+static int& HostLocal(int array)
+{ return MissionLocal(array + MissionLocal(LOCAL_HOST).iParam).iParam; }
+
+static CVector GetHostPoint()
+{
+    int host = MissionLocal(LOCAL_HOST).iParam;
+    return CVector(MissionLocal(LOCAL_POINT_X + host).fParam, MissionLocal(LOCAL_POINT_Y + host).fParam,
+        MissionLocal(LOCAL_POINT_Z + host).fParam);
+}
 
 static CRunningScript* FindRace()
 {
@@ -62,7 +76,7 @@ void CTeamRace::Send()
 
 void CTeamRace::Begin(CRunningScript* pScript, int stage)
 {
-    CVehicle* pVehicle = CPools::GetVehicle(MissionLocal(LOCAL_VEHICLES + MissionLocal(LOCAL_HOST).iParam).iParam);
+    CVehicle* pVehicle = CPools::GetVehicle(HostLocal(LOCAL_VEHICLES));
     if (!pVehicle || !pVehicle->m_matrix || !HasWheels(pVehicle) || MissionLocal(LOCAL_INTERIOR).iParam != 0)
     {
         return;  // boats, planes and stadiums
@@ -75,8 +89,11 @@ void CTeamRace::Begin(CRunningScript* pScript, int stage)
     ms_state.model = pVehicle->m_nModelIndex;
     ms_state.heading = pVehicle->GetHeading();
     ms_nCheckpointAt = 0;
+    ms_nPoint = 0;
+    ms_nPlacedAt = 0;
 
-    CVector position = pVehicle->GetPosition();
+    CVector position = GetHostPoint();  // his place on the grid, the vehicle may not be there yet
+    position.z += 0.8f;
     for (CNetworkPlayer* pNetworkPlayer : GetUsablePlayers())
     {
         if ((pNetworkPlayer->m_pPed->GetPosition() - position).Magnitude() > INVITE_DISTANCE)
@@ -106,6 +123,8 @@ void CTeamRace::Finish()
     {
         return;
     }
+    CModLog::Write("Carrera terminada: etapa %d, punto %d, %d adelante", MissionLocal(LOCAL_STAGE).iParam, ms_nPoint,
+        MissionLocal(LOCAL_AHEAD).iParam);
     for (int i = 0; i < ms_state.racerCount; i++)
     {
         Packets::Blips::RemoveCheckpoint packet{};
@@ -114,6 +133,75 @@ void CTeamRace::Finish()
     }
     ms_state = Packets::Team::Race();
     Send();
+}
+
+// Until the race begins nobody can drive, but the vehicle may be somewhere else anyway: if another player was driving it, or if
+// somebody has pushed it. Then the first point wouldn't count, and there would be no points for the whole race
+void CTeamRace::KeepOnGrid()
+{
+    static constexpr float MAX_DISTANCE = 5.0f;
+    static constexpr uint32_t INTERVAL_MS = 700;
+
+    CPlayerPed* pPed = FindPlayerPed(0);
+    CVehicle* pVehicle = CPools::GetVehicle(HostLocal(LOCAL_VEHICLES));
+    CVector place = GetHostPoint();
+    uint32_t now = GetTickCount();
+    if (!IsUsable(pPed) || !pVehicle || !pVehicle->m_matrix || !IsSane(place, 10000.0f) || now - ms_nPlacedAt < INTERVAL_MS)
+    {
+        return;
+    }
+
+    if (pVehicle->m_pDriver != pPed)
+    {
+        ms_nPlacedAt = now;
+        CModLog::Write("Carrera: el anfitrion no manejaba su vehiculo, lo pongo al volante");
+        if (pVehicle->m_pDriver)
+        {
+            Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(
+                CPools::GetPedRef(pVehicle->m_pDriver), place.x, place.y, place.z + 4.0f);
+        }
+        LeaveVehicle(pPed);
+        if (!pVehicle->m_pDriver)
+        {
+            Command<Commands::WARP_CHAR_INTO_CAR>(CPools::GetPedRef(pPed), CPools::GetVehicleRef(pVehicle));
+        }
+    }
+
+    CVector distance = pVehicle->GetPosition() - place;
+    if (fabsf(distance.x) > MAX_DISTANCE || fabsf(distance.y) > MAX_DISTANCE || fabsf(distance.z) > MAX_DISTANCE)
+    {
+        ms_nPlacedAt = now;
+        CModLog::Write("Carrera: el vehiculo del anfitrion estaba a %d m de la largada, lo llevo", static_cast<int>(distance.Magnitude()));
+        pVehicle->Teleport(CVector(place.x, place.y, place.z + 1.0f), false);
+        pVehicle->SetOrientation(0.0f, 0.0f, ms_state.heading);
+        pVehicle->UpdateRwMatrix();
+        pVehicle->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+        pVehicle->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
+    }
+}
+
+// The race goes on in another vehicle, there are too many ways to lose the first one with other players around
+void CTeamRace::KeepVehicle()
+{
+    CPlayerPed* pPed = FindPlayerPed(0);
+    if (!IsUsable(pPed) || !IsInVehicle(pPed) || pPed->m_pVehicle->m_pDriver != pPed || !HasWheels(pPed->m_pVehicle))
+    {
+        return;
+    }
+    int handle = CPools::GetVehicleRef(pPed->m_pVehicle);
+    if (HostLocal(LOCAL_VEHICLES) != handle)
+    {
+        HostLocal(LOCAL_VEHICLES) = handle;
+        CModLog::Write("Carrera: el anfitrion sigue en otro vehiculo (%d)", pPed->m_pVehicle->m_nModelIndex);
+    }
+}
+
+// the first point is the place on the grid, and all of them take it at once when the race begins
+bool CTeamRace::IsAtStart()
+{
+    CPlayerPed* pPed = FindPlayerPed(0);
+    return HostLocal(LOCAL_NEXT) == 0 && HostLocal(LOCAL_LAP) == 0 && MissionLocal(LOCAL_IS_OUT).iParam == 0 && IsUsable(pPed) &&
+           IsInVehicle(pPed);
 }
 
 void CTeamRace::ProcessHost()
@@ -143,6 +231,20 @@ void CTeamRace::ProcessHost()
         return;
     }
 
+    if (stage < 11)
+    {
+        KeepOnGrid();
+    }
+    else
+    {
+        KeepVehicle();
+        if (ms_nPoint != HostLocal(LOCAL_NEXT))
+        {
+            ms_nPoint = HostLocal(LOCAL_NEXT);
+            CModLog::Write("Carrera: ahora va el punto %d", ms_nPoint);
+        }
+    }
+
     int phase = stage <= 7 ? RACE_GRID : (stage >= 11 ? RACE_GO : RACE_THREE + stage - 8);
     if (phase != ms_state.phase || now - ms_nSentAt >= RESEND_MS)
     {
@@ -150,9 +252,7 @@ void CTeamRace::ProcessHost()
         Send();
     }
 
-    int host = MissionLocal(LOCAL_HOST).iParam;
-    CVector point(MissionLocal(LOCAL_POINT_X + host).fParam, MissionLocal(LOCAL_POINT_Y + host).fParam,
-        MissionLocal(LOCAL_POINT_Z + host).fParam);
+    CVector point = GetHostPoint();
     if (stage < 11 || !IsSane(point, NO_POINT_Z) || point.z < -500.0f)
     {
         return;  // it is over, or the host has left his vehicle and the script moves the point away
@@ -182,6 +282,12 @@ bool CTeamRace::IsCheckpointTaken(CRunningScript* pScript, int opcode, bool isTr
         return isTrue;
     }
 
+    if (IsAtStart())
+    {
+        CModLog::Write("Carrera: el anfitrion no estaba en la largada, le cuento el primer punto igual");
+        return true;
+    }
+
     CVector point = *reinterpret_cast<CVector*>(&ScriptParams[1]);
     CVector radius = *reinterpret_cast<CVector*>(&ScriptParams[4]);
     for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
@@ -195,7 +301,7 @@ bool CTeamRace::IsCheckpointTaken(CRunningScript* pScript, int opcode, bool isTr
         if (fabsf(distance.x) <= std::max(radius.x, MIN_POINT_RADIUS) && fabsf(distance.y) <= std::max(radius.y, MIN_POINT_RADIUS) &&
             fabsf(distance.z) <= std::max(radius.z, MIN_POINT_RADIUS))
         {
-            CModLog::Note("carrera: %s paso el punto", pNetworkPlayer->GetName().c_str());
+            CModLog::Write("Carrera: %s paso el punto", pNetworkPlayer->GetName().c_str());
             return true;
         }
     }
@@ -216,6 +322,14 @@ bool CTeamRace::TakePlace(const CVector& position)
     if (pVehicle && !HasWheels(pVehicle))
     {
         pVehicle = nullptr;
+    }
+    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+    {
+        // the one of the host is for him
+        if (pVehicle && pNetworkPlayer->m_bIsHost && pNetworkPlayer->m_pPed && pNetworkPlayer->m_pPed->m_pVehicle == pVehicle)
+        {
+            pVehicle = nullptr;
+        }
     }
 
     bool isFound = false;

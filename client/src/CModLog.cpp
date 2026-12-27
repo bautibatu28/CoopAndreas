@@ -61,8 +61,29 @@ const std::string& CModLog::GetGameDir()
     return directory;
 }
 
+// An error which repeats in each frame would fill the disk and make the game slow
+static bool IsTooMuch()
+{
+    static constexpr uint32_t PERIOD_MS = 60000;
+    static constexpr int MAX_LINES = 240;
+    static uint32_t startedAt = 0;
+    static int count = 0;
+
+    uint32_t now = GetTickCount();
+    if (now - startedAt > PERIOD_MS)
+    {
+        startedAt = now;
+        count = 0;
+    }
+    return ++count > MAX_LINES;
+}
+
 void CModLog::Write(const char* format, ...)
 {
+    if (IsTooMuch())
+    {
+        return;
+    }
     char text[1024];
     va_list args;
     va_start(args, format);

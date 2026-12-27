@@ -35,9 +35,11 @@ static bool IsStatic(const FxSystem_c* pSystem)
 
 static bool IsAlive(const FxSystem_c* pSystem)
 {
-    for (FxSystem_c* p = g_fxMan.m_fxSystemList.GetHead(); p; p = g_fxMan.m_fxSystemList.GetNext(p))
+    // The SDK has the names the wrong way round. List_c::AddItem puts the new one into `last`, and m_pNext goes from there to the
+    // older ones, so GetHead and GetNext see only the oldest one. FxManager_c::Update goes through the list in this way too
+    for (const ListItem_c* pItem = g_fxMan.m_fxSystemList.last; pItem; pItem = pItem->m_pNext)
     {
-        if (p == pSystem)
+        if (pItem == pSystem)
         {
             return true;
         }
@@ -114,7 +116,9 @@ void CFxGuard::Init()
 void CFxGuard::Process()
 {
     static constexpr uint32_t CHECK_DELAY_MS = 250;
+    static constexpr int MAX_TIMES = 5;  // if it doesn't help, it is better to leave it alone than to do it forever
     static uint32_t lastCheckAt = 0;
+    static int aTimes[STATIC_COUNT]{};
 
     uint32_t now = GetTickCount();
     if (now - lastCheckAt < CHECK_DELAY_MS)
@@ -127,7 +131,7 @@ void CFxGuard::Process()
     {
         FxSystem_c*& pSystem = GetStaticSystems()[i];
         char* name = const_cast<char*>(aStaticNames[i]);
-        void* pBlueprint = g_fxMan.FindFxSystemBP(name);
+        void* pBlueprint = aTimes[i] < MAX_TIMES ? g_fxMan.FindFxSystemBP(name) : nullptr;
         if (!pBlueprint || (IsAlive(pSystem) && pSystem->m_pBlueprint == pBlueprint))
         {
             continue;
@@ -136,6 +140,7 @@ void CFxGuard::Process()
         RwV3d position{};
         RwMatrix* pNoParent = nullptr;
         pSystem = g_fxMan.CreateFxSystem(name, &position, pNoParent, true);
+        aTimes[i]++;
         CModLog::Write("Se habia borrado el efecto %s, lo hago de nuevo", name);
     }
 }
