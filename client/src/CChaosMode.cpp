@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "CChaosMode.h"
+#include "CChaosHud.h"
 #include "CModLog.h"
 #include "CScriptGuard.h"
 #include "CServerTime.h"
+#include "CSound.h"
 
 using namespace ChaosShared;
 
@@ -13,8 +15,11 @@ static constexpr uint32_t VOTE_DURATION_MS = 15000;
 static constexpr uint32_t FIRST_VOTE_DELAY_MS = 5000;
 static constexpr uint32_t RESEND_MS = 1000;
 static constexpr uint32_t INSTANT_LIFETIME_MS = 5000;  // its name is shown for so long
-static constexpr uint32_t HIGHLIGHT_MS = 3500;
+static constexpr uint32_t ANNOUNCE_MS = 2500;  // the players who come later only see that it is happening
 static constexpr size_t HISTORY_SIZE = 60;
+static constexpr int EXPLOSION_SIZE = 8;
+static constexpr uint32_t EXPLOSION_STEP_MS = 450;
+static constexpr uint32_t EXPLOSION_REST_MS = 35000;  // at least, before the next one
 
 CChaosMode::State CChaosMode::ms_state;
 std::vector<SChaosRun> CChaosMode::ms_aRuns;
@@ -74,6 +79,10 @@ void CChaosMode::Run(SChaosRun& run, SChaosEffect::Function function, const char
 
 void CChaosMode::FinishAll()
 {
+    if (!ms_aRuns.empty())
+    {
+        CChaosHud::Reset();
+    }
     while (!ms_aRuns.empty())
     {
         SChaosRun run = ms_aRuns.back();
@@ -104,6 +113,14 @@ void CChaosMode::ProcessEffects()
             ms_aRuns.erase(ms_aRuns.begin() + i);
             Run(finished, effect.pEnd, "al terminar");
             CModLog::Note("caos: termino el efecto %d", finished.id);
+            if (finished.id != CChaosEffects::EFFECT_EXPLOSION)
+            {
+                CChaosHud::OnEnd(effect);
+            }
+            else if (finished.elapsed + 500 >= GetLifetime(effect))
+            {
+                CChaosHud::OnExplosion();
+            }
             continue;
         }
         i++;
@@ -127,6 +144,14 @@ void CChaosMode::ProcessEffects()
         run.startedAt = active.startedAt;
         run.elapsed = elapsed;
         CModLog::Write("Caos: %s (%d)", GetPlainName(*pEffect).c_str(), run.id);
+        if (run.id == CChaosEffects::EFFECT_EXPLOSION)
+        {
+            CChaosHud::OnExplosionWarning();
+        }
+        else if (elapsed < ANNOUNCE_MS)
+        {
+            CChaosHud::OnStart(*pEffect);
+        }
         Run(run, pEffect->pBegin, "al empezar");
         ms_aRuns.push_back(run);
     }
@@ -169,7 +194,7 @@ std::vector<int> CChaosMode::GetAvailable(bool ignoreHistory)
     const SChaosEffect* pEffects = CChaosEffects::GetAll(count);
     for (int i = 0; i < count; i++)
     {
-        if (IsAvailable(pEffects[i].id, ignoreHistory))
+        if (pEffects[i].id != CChaosEffects::EFFECT_EXPLOSION && IsAvailable(pEffects[i].id, ignoreHistory))
         {
             aIds.push_back(pEffects[i].id);
         }
@@ -217,6 +242,7 @@ bool CChaosMode::StartRandom()
         }
     }
     Start(aIds[rand() % aIds.size()]);
+    ms_nUntilExplosion--;
     ms_state.nextVoteAt = g_serverTime + ms_state.intervalMs;
     ms_bChanged = true;
     return true;
@@ -260,6 +286,7 @@ void CChaosMode::FinishVote()
     if (!aWinners.empty())
     {
         Start(aWinners[rand() % aWinners.size()]);
+        ms_nUntilExplosion--;
     }
 }
 
@@ -274,16 +301,25 @@ void CChaosMode::AddActive(int id)
     active.seed = (static_cast<uint32_t>(rand()) << 16) ^ static_cast<uint32_t>(rand()) ^ GetTickCount();
     active.startedAt = g_serverTime;
 
+    ms_bChanged = true;
+    if (id == CChaosEffects::EFFECT_EXPLOSION)
+    {
+        return;
+    }
     ms_aHistory.push_back(id);
     if (ms_aHistory.size() > HISTORY_SIZE)
     {
         ms_aHistory.erase(ms_aHistory.begin());
     }
-    ms_bChanged = true;
 }
 
 void CChaosMode::Start(int id)
 {
+    if (id == CChaosEffects::EFFECT_EXPLOSION)
+    {
+        StartExplosion();
+        return;
+    }
     AddActive(id);
     if (id == CChaosEffects::EFFECT_THREE_AT_ONCE)
     {
@@ -295,6 +331,75 @@ void CChaosMode::Start(int id)
             {
                 AddActive(aIds[rand() % aIds.size()]);
             }
+        }
+    }
+}
+
+// A warning, and then many of them out of nowhere
+void CChaosMode::StartExplosion()
+{
+    ms_state.voting = false;
+    ms_nUntilExplosion = 8 + rand() % 6;
+    AddActive(CChaosEffects::EFFECT_EXPLOSION);
+    ms_nExplosionLeft = EXPLOSION_SIZE;
+    ms_nExplosionAt = g_serverTime + GetLifetime(*CChaosEffects::Find(CChaosEffects::EFFECT_EXPLOSION));
+    ms_state.nextVoteAt = ms_nExplosionAt + EXPLOSION_SIZE * EXPLOSION_STEP_MS + std::max(GetPause(), EXPLOSION_REST_MS);
+}
+
+void CChaosMode::ProcessExplosion()
+{
+    // they cover the whole screen, take the players away, or are a game which needs all the attention
+    static constexpr int aLonely[] = {6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, CChaosEffects::EFFECT_THREE_AT_ONCE};
+    static constexpr uint32_t LONG_MS = 12000;
+    static constexpr int MAX_SHORT = 2;
+    static constexpr int MAX_DEADLY = 2;
+
+    if (ms_nExplosionLeft <= 0 || !IsTimeFor(ms_nExplosionAt))
+    {
+        return;
+    }
+    const bool isFirst = ms_nExplosionLeft == EXPLOSION_SIZE;
+    ms_nExplosionLeft--;
+    ms_nExplosionAt = g_serverTime + EXPLOSION_STEP_MS;
+
+    int shortCount = 0;
+    int deadlyCount = 0;
+    for (int i = 0; i < ms_state.activeCount; i++)
+    {
+        if (const SChaosEffect* pActive = CChaosEffects::Find(ms_state.active[i].effect))
+        {
+            shortCount += pActive->durationMs < LONG_MS && pActive->id != CChaosEffects::EFFECT_EXPLOSION;
+            deadlyCount += pActive->isDeadly;
+        }
+    }
+    auto isGood = [&](int id)
+    {
+        const SChaosEffect& effect = *CChaosEffects::Find(id);
+        return std::find(std::begin(aLonely), std::end(aLonely), id) == std::end(aLonely) &&
+               (effect.durationMs >= LONG_MS || shortCount < MAX_SHORT) && (!effect.isDeadly || deadlyCount < MAX_DEADLY);
+    };
+
+    if (isFirst)
+    {
+        // it looks better with a sky like that
+        std::vector<int> aSkies = GetAvailable(true);
+        aSkies.erase(std::remove_if(aSkies.begin(), aSkies.end(),
+                         [](int id) { return CChaosEffects::Find(id)->group != CHAOS_GROUP_SKY; }),
+            aSkies.end());
+        if (!aSkies.empty())
+        {
+            AddActive(aSkies[rand() % aSkies.size()]);
+            return;
+        }
+    }
+    for (bool ignoreHistory : {false, true})
+    {
+        std::vector<int> aIds = GetAvailable(ignoreHistory);
+        aIds.erase(std::remove_if(aIds.begin(), aIds.end(), [&](int id) { return !isGood(id); }), aIds.end());
+        if (!aIds.empty())
+        {
+            AddActive(aIds[rand() % aIds.size()]);
+            return;
         }
     }
 }
@@ -318,6 +423,7 @@ void CChaosMode::ProcessHost()
                 ms_bWasPaused = true;
                 ms_state.voting = false;
                 ms_state.activeCount = 0;
+                ms_nExplosionLeft = 0;
                 ms_bChanged = true;
             }
             ms_state.nextVoteAt = g_serverTime + FIRST_VOTE_DELAY_MS * 2;
@@ -339,12 +445,18 @@ void CChaosMode::ProcessHost()
                 i++;
             }
 
+            ProcessExplosion();
+
             if (ms_state.voting)
             {
                 if (IsTimeFor(ms_state.voteEndsAt))
                 {
                     FinishVote();
                 }
+            }
+            else if (IsTimeFor(ms_state.nextVoteAt) && ms_nUntilExplosion <= 0)
+            {
+                StartExplosion();
             }
             else if (IsTimeFor(ms_state.nextVoteAt) && !(ms_bVoteMode ? StartVote() : StartRandom()))
             {
@@ -370,6 +482,8 @@ void CChaosMode::Enable(bool isEnabled)
         ms_state.intervalMs = DEFAULT_INTERVAL_MS;
     }
     ms_bWasPaused = false;
+    ms_nExplosionLeft = 0;
+    ms_nUntilExplosion = 5 + rand() % 5;
     ms_bChanged = true;
     CModLog::Write("Modo caos: %s", isEnabled ? "prendido" : "apagado");
 }
@@ -386,6 +500,22 @@ static void SayEnabled(bool isEnabled)
 
 void CChaosMode::HandleCommand(const std::wstring& arguments)
 {
+    std::wstring word = arguments.substr(0, arguments.find(L' '));
+    std::wstring rest = word.size() < arguments.size() ? arguments.substr(word.size() + 1) : L"";
+    int number = _wtoi(word.c_str());
+
+    // everybody has his own one
+    if (word == L"volumen")
+    {
+        if (!rest.empty())
+        {
+            CSound::SetVolume(_wtoi(rest.c_str()));
+            CSound::Play(SOUND_GOOD);
+        }
+        CChat::AddMessage("{ff7ac8}[Caos] {ffffff}Volumen de los sonidos: %d de 100", CSound::GetVolume());
+        return;
+    }
+
     if (!CNetwork::m_bAuthenticated)
     {
         Say("Primero hay que estar conectado");
@@ -396,10 +526,6 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
         Say("Eso lo cambia el anfitrion");
         return;
     }
-
-    std::wstring word = arguments.substr(0, arguments.find(L' '));
-    std::wstring rest = word.size() < arguments.size() ? arguments.substr(word.size() + 1) : L"";
-    int number = _wtoi(word.c_str());
 
     if (word.empty())
     {
@@ -439,7 +565,7 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
         ms_bChanged = true;
         Say(ms_bVoteMode ? "Con votacion: se elige con 1, 2 y 3. Para sacarla, /caos azar" : "Sin votacion: salen al azar");
     }
-    else if (word == L"ya" || word == L"efecto")
+    else if (word == L"ya" || word == L"efecto" || word == L"explosion" || word == L"explosi\u00F3n")
     {
         if (!ms_state.enabled)
         {
@@ -451,7 +577,7 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
             Say("Ahora no, hay una mision");
             return;
         }
-        int id = _wtoi(rest.c_str());
+        int id = word == L"ya" || word == L"efecto" ? _wtoi(rest.c_str()) : CChaosEffects::EFFECT_EXPLOSION;
         if (word == L"efecto" && !IsAvailable(id, true))
         {
             Say("Ese efecto no existe o ahora no se puede");
@@ -472,7 +598,8 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
     {
         Say("/caos prende y apaga. /caos 60: cada cuantos segundos. /caos ya: uno ahora");
         Say("/caos suave: sin los que matan. /caos todo: con todos. /caos efecto 60: uno por numero");
-        Say("/caos votar: se elige entre todos. /caos azar: sin votacion");
+        Say("/caos explosion: muchos de golpe. /caos votar: se elige entre todos. /caos azar: sin votacion");
+        Say("/caos volumen 50: los sonidos, solo para vos");
     }
 }
 
@@ -572,6 +699,7 @@ void CChaosMode::Reset()
     Stop();
     ms_aHistory.clear();
     ms_bVoteMode = false;
+    ms_nUntilExplosion = 5 + rand() % 5;
 }
 
 void CChaosMode::Stop()
@@ -583,6 +711,9 @@ void CChaosMode::Stop()
         ms_votes.clear();
         ms_bChanged = false;
     }
+    ms_nExplosionLeft = 0;
+    ms_bWasEnabled = false;
+    CChaosHud::Reset();
     CChaosEffects::EndFrame();  // the player may still be in the air
 }
 
@@ -595,101 +726,59 @@ void CChaosMode::Process()
     }
     ProcessEffects();
     CChaosEffects::EndFrame();
+
+    if (ms_state.enabled != ms_bWasEnabled)
+    {
+        ms_bWasEnabled = ms_state.enabled;
+        CChaosHud::OnMode(ms_state.enabled);
+    }
 }
 
 void CChaosMode::Draw()
 {
     CChaosEffects::DrawScreen();
-    if (!ms_state.enabled || IsPaused() || FrontEndMenuManager.m_bMenuActive || !CDXFont::m_pD3DXFont)
+    if (CNetwork::m_bAuthenticated)
+    {
+        CChaosHud::Prepare();
+    }
+    if ((!ms_state.enabled && !CChaosHud::IsBusy()) || IsPaused() || FrontEndMenuManager.m_bMenuActive)
     {
         return;
     }
 
-    struct SLine
-    {
-        std::wstring text;
-        float progress = 0.0f;  // of the bar below it, 0 - without a bar
-    };
-    std::vector<SLine> aLines;
-
-    if (ms_state.voting)
-    {
-        uint32_t seconds = (GetTimeLeft(ms_state.voteEndsAt) + 999) / 1000;
-        aLines.push_back({L"{ff7ac8}CAOS {ffffff}Vot\u00E1 con 1, 2 o 3 {ffc850}" + std::to_wstring(seconds)});
-        for (int i = 0; i < OPTION_COUNT; i++)
-        {
-            const SChaosEffect* pEffect = CChaosEffects::Find(ms_state.options[i]);
-            bool isMine = ms_nMyVote == ms_state.voteEndsAt && ms_nMyOption == i;
-            std::wstring line = L"{ffc850}" + std::to_wstring(i + 1) + (isMine ? L" {9aff9a}" : L" {ffffff}") +
-                                (pEffect ? pEffect->name : L"?");
-            if (ms_state.votes[i] > 0)
-            {
-                line += L" {ffc850}(" + std::to_wstring(ms_state.votes[i]) + L")";
-            }
-            aLines.push_back({line});
-        }
-    }
+    CChaosHud::SView view;
+    view.isEnabled = ms_state.enabled;
+    view.untilNext = GetTimeLeft(ms_state.nextVoteAt);
+    view.interval = std::max(GetPause(), 1u);
     for (const SChaosRun& run : ms_aRuns)
     {
-        const SChaosEffect& effect = *CChaosEffects::Find(run.id);
-        uint32_t elapsed = GetElapsed(run.startedAt);
-        uint32_t lifetime = GetLifetime(effect);
+        const uint32_t elapsed = GetElapsed(run.startedAt);
+        const uint32_t lifetime = GetLifetime(*CChaosEffects::Find(run.id));
         if (elapsed >= lifetime)
         {
             continue;
         }
-        bool isHighlighted = elapsed < HIGHLIGHT_MS && elapsed / 250 % 2 == 0;
-        SLine line;
-        line.text = (isHighlighted ? L"{ff7ac8}" : L"{ffffff}") + std::wstring(effect.name);
-        if (effect.durationMs != 0)
+        if (run.id == CChaosEffects::EFFECT_EXPLOSION)
         {
-            line.progress = 1.0f - static_cast<float>(elapsed) / static_cast<float>(lifetime);
+            view.untilExplosion = lifetime - elapsed;
+            continue;
         }
-        aLines.push_back(line);
-    }
-    if (aLines.empty())
-    {
-        return;
+        CChaosHud::SCard card;
+        card.effect = run.id;
+        card.startedAt = run.startedAt;
+        card.elapsed = elapsed;
+        card.lifetime = lifetime;
+        view.cards.push_back(card);
     }
 
-    auto getWidth = [](const std::wstring& text)
+    view.vote.isOpen = ms_state.enabled && ms_state.voting;
+    if (view.vote.isOpen)
     {
-        int width = 0;
-        for (const CTextSegment& segment : CDXFont::ParseColorSegments(text, 0))
-        {
-            width += CDXFont::GetTextWidth(segment.text);
-        }
-        return width;
-    };
-
-    const int lineHeight = CDXFont::m_fFontSize + 7;
-    const int padding = CDXFont::m_fFontSize / 2;
-    int width = 0;
-    for (const SLine& line : aLines)
-    {
-        width = std::max(width, getWidth(line.text));
+        view.vote.left = GetTimeLeft(ms_state.voteEndsAt);
+        view.vote.duration = VOTE_DURATION_MS;
+        view.vote.mine = ms_nMyVote == ms_state.voteEndsAt ? ms_nMyOption : -1;
+        std::copy(std::begin(ms_state.options), std::end(ms_state.options), view.vote.options);
+        std::copy(std::begin(ms_state.votes), std::end(ms_state.votes), view.vote.votes);
     }
-    width += padding * 2;
-    const int height = lineHeight * static_cast<int>(aLines.size()) + padding * 2;
-    const int x = (RsGlobal.maximumWidth - width) / 2;
-    const int y = RsGlobal.maximumHeight / 50;
-
-    auto drawRect = [](int left, int top, int rectWidth, int rectHeight, CRGBA color)
-    {
-        CSprite2d::DrawRect(CRect(static_cast<float>(left), static_cast<float>(top), static_cast<float>(left + rectWidth),
-                                static_cast<float>(top + rectHeight)),
-            color);
-    };
-
-    drawRect(x, y, width, height, CRGBA(0, 0, 0, 165));
-    for (size_t i = 0; i < aLines.size(); i++)
-    {
-        int lineY = y + padding + lineHeight * static_cast<int>(i);
-        if (aLines[i].progress > 0.0f)
-        {
-            drawRect(x + padding, lineY + lineHeight - 4, static_cast<int>((width - padding * 2) * aLines[i].progress), 2,
-                CRGBA(255, 122, 200, 255));
-        }
-        CDXFont::Draw(x + padding, lineY, aLines[i].text, D3DCOLOR_ARGB(255, 255, 255, 255));
-    }
+    CChaosHud::Draw(view);
 }

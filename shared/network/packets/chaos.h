@@ -13,7 +13,7 @@ static constexpr int MAX_CHUNKS = 24;
 
 // the chaos mode: something random happens to everybody from time to time
 static constexpr int OPTION_COUNT = 3;
-static constexpr int MAX_ACTIVE_EFFECTS = 6;
+static constexpr int MAX_ACTIVE_EFFECTS = 14;
 static constexpr int MAX_EFFECT_ID = 255;
 static constexpr int EFFECT_NONE = 0;
 static constexpr int MAX_VOTES = 63;

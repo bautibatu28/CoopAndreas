@@ -1,9 +1,12 @@
 #include "stdafx.h"
 #include "CChaosExtra.h"
+#include "CChaosHud.h"
 #include "CChaosSync.h"
 #include "CChaosTools.h"
 #include "CEmoteSync.h"
+#include "CSound.h"
 #include "CUnicode.h"
+#include "UI/CBigFont.h"
 #include <CCoronas.h>
 #include <cHandlingDataMgr.h>
 #include <deque>
@@ -28,6 +31,20 @@ static void Say(const std::wstring& text, uint32_t durationMs)
 {
     sMessage = text;
     nMessageUntil = GetTickCount() + durationMs;
+}
+
+// a countdown which can be heard
+static void SayCountdown(const std::wstring& text, int seconds)
+{
+    static int nLast = 0;
+    static uint32_t nLastAt = 0;
+    if (seconds != nLast || GetTickCount() - nLastAt > 1500)
+    {
+        nLast = seconds;
+        nLastAt = GetTickCount();
+        CSound::Play(SOUND_TICK, 1.0f, seconds <= 1 ? 1.5f : 1.0f);
+    }
+    Say(text + L"{ffffff}" + std::to_wstring(seconds), 200);
 }
 
 // The shape of the vehicles
@@ -365,11 +382,12 @@ static void ProcessDontBrake(SChaosRun& run)
     float left = MAX_SLOW_MS - (elapsed - fastAt);
     if (left > 0.0f)
     {
-        Say(L"{ff5050}\u00A1ACELER\u00C1! {ffffff}" + std::to_wstring(static_cast<int>(left / 1000.0f) + 1), 200);
+        SayCountdown(L"{ff5050}\u00A1ACELER\u00C1! ", static_cast<int>(left / 1000.0f) + 1);
         return;
     }
     pVehicle->m_fHealth = BURNING_HEALTH;
     Say(L"{ff5050}\u00A1Bajate que explota!", 3000);
+    CSound::Play(SOUND_WRONG);
 }
 
 static void BeginEverybodyOut(SChaosRun&)
@@ -887,6 +905,10 @@ static void ProcessSimon(SChaosRun& run)
         simon.isDriving = isDriving;
         simon.isPassenger = IsInVehicle(pPed) && !isDriving;
         simon.isJudged = simon.isPassenger || time > ORDER_FROM_MS;  // too late for this one
+        if (!simon.isJudged)
+        {
+            CSound::Play(SOUND_VOTE_CAST);
+        }
     }
     if (simon.isPassenger)
     {
@@ -920,8 +942,10 @@ static void ProcessSimon(SChaosRun& run)
     if (isRight)
     {
         Say(L"{9aff9a}\u00A1Bien!", 1100);
+        CSound::Play(SOUND_RIGHT);
         return;
     }
+    CSound::Play(SOUND_WRONG);
     Say(isSimon ? L"{ff5050}\u00A1Perdiste!" : L"{ff5050}\u00A1Perdiste! {ffffff}Sim\u00F3n no dijo nada", 1200);
     if (CVehicle* pVehicle = GetDrivenVehicle(pPed))
     {
@@ -944,7 +968,7 @@ static void ProcessRoulette(SChaosRun& run)
 
     if (run.elapsed < SHOT_AT_MS)
     {
-        Say(L"{ff5050}Ruleta rusa: {ffffff}" + std::to_wstring((SHOT_AT_MS - run.elapsed) / 1000 + 1), 200);
+        SayCountdown(L"{ff5050}Ruleta rusa: ", static_cast<int>((SHOT_AT_MS - run.elapsed) / 1000 + 1));
         return;
     }
     if (run.saved[0] != 0.0f)
@@ -971,6 +995,7 @@ static void ProcessRoulette(SChaosRun& run)
         }
     }
     Say(isMe ? L"{ff5050}\u00A1PUM!" : L"{9aff9a}Clic... {ffffff}te salvaste", 2200);
+    CSound::Play(isMe ? SOUND_BOOM : SOUND_CLICK);
 }
 
 static std::vector<std::wstring> aCredits;
@@ -1016,22 +1041,25 @@ static void EndCredits(SChaosRun&)
 
 static void DrawCredits()
 {
-    if (!CDXFont::m_pD3DXFont)
+    float width = static_cast<float>(RsGlobal.maximumWidth);
+    float height = static_cast<float>(RsGlobal.maximumHeight);
+    DrawBox(0.0f, 0.0f, width, height, CRGBA(0, 0, 0, 120));
+    if (!CBigFont::Begin())
     {
         return;
     }
-    float height = static_cast<float>(RsGlobal.maximumHeight);
-    float line = CDXFont::m_fFontSize * 1.7f;
-    DrawBox(0.0f, 0.0f, static_cast<float>(RsGlobal.maximumWidth), height, CRGBA(0, 0, 0, 120));
+    float line = CBigFont::GetHeight(BIG_FONT_MEDIUM) * 1.35f;
     float y = height - fCredits * (height + line * aCredits.size());
     for (const std::wstring& text : aCredits)
     {
         if (y > -line && y < height && !text.empty())
         {
-            CDXFont::Draw((RsGlobal.maximumWidth - GetTextWidth(text)) / 2, static_cast<int>(y), text, D3DCOLOR_ARGB(255, 255, 255, 255));
+            CBigFont::DrawSegments(BIG_FONT_MEDIUM, text, (width - CBigFont::GetSegmentsWidth(BIG_FONT_MEDIUM, text)) / 2.0f,
+                y + line * 0.5f);
         }
         y += line;
     }
+    CBigFont::End();
 }
 
 struct SCell
@@ -1115,6 +1143,7 @@ static void ProcessSnake(SChaosRun& run)
     SCell head{aSnake.front().x + snakeDirection.x, aSnake.front().y + snakeDirection.y};
     if (head.x < 0 || head.x >= SNAKE_WIDTH || head.y < 0 || head.y >= SNAKE_HEIGHT || IsSnakeAt(head))
     {
+        CSound::Play(SOUND_WRONG, 0.7f);
         RestartSnake();
         return;
     }
@@ -1125,6 +1154,7 @@ static void ProcessSnake(SChaosRun& run)
         return;
     }
     nApples++;
+    CSound::Play(SOUND_COIN, 0.8f, 1.0f + 0.04f * std::min(nApples - 1, 15));
     CWorld::Players[0].m_nMoney += APPLE_MONEY;
     if (aSnake.size() > SNAKE_WIDTH * SNAKE_HEIGHT / 2)
     {
@@ -1140,8 +1170,8 @@ static void EndSnake(SChaosRun&)
 static void DrawSnake()
 {
     float cell = RsGlobal.maximumHeight * 0.021f;
-    float left = RsGlobal.maximumWidth - cell * (SNAKE_WIDTH + 2);
-    float top = RsGlobal.maximumHeight * 0.48f;
+    float left = cell * 1.5f;  // on the right there are the names of the effects
+    float top = RsGlobal.maximumHeight * 0.42f;
     DrawBox(left - 3.0f, top - 3.0f, cell * SNAKE_WIDTH + 6.0f, cell * SNAKE_HEIGHT + 6.0f, CRGBA(255, 255, 255, 200));
     DrawBox(left, top, cell * SNAKE_WIDTH, cell * SNAKE_HEIGHT, CRGBA(12, 28, 12, 235));
     DrawBox(left + apple.x * cell, top + apple.y * cell, cell - 1.0f, cell - 1.0f, CRGBA(235, 60, 60, 255));
@@ -1150,12 +1180,12 @@ static void DrawSnake()
         DrawBox(left + aSnake[i].x * cell, top + aSnake[i].y * cell, cell - 1.0f, cell - 1.0f,
             i == 0 ? CRGBA(190, 255, 120, 255) : CRGBA(90, 200, 90, 255));
     }
-    if (CDXFont::m_pD3DXFont)
+    if (CBigFont::Begin())
     {
         std::wstring text = L"{ffffff}Manzanas: {ffc850}" + std::to_wstring(nApples) + L" {ffffff}($" +
                             std::to_wstring(APPLE_MONEY) + L" cada una)";
-        CDXFont::Draw(static_cast<int>(left), static_cast<int>(top - 8.0f) - CDXFont::m_fFontSize, text,
-            D3DCOLOR_ARGB(255, 255, 255, 255));
+        CBigFont::DrawSegments(BIG_FONT_SMALL, text, left, top - CBigFont::GetHeight(BIG_FONT_SMALL) * 0.5f - 9.0f);
+        CBigFont::End();
     }
 }
 
@@ -1235,7 +1265,7 @@ void CChaosExtra::Draw()
     }
     if (static_cast<int32_t>(nMessageUntil - GetTickCount()) > 0)
     {
-        DrawMessage(sMessage, 0.3f);
+        CChaosHud::DrawMessage(sMessage, 0.36f);
     }
 }
 

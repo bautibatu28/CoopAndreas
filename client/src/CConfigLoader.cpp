@@ -99,3 +99,12 @@ void CConfigLoader::Save()
     WritePrivateProfileString(
         CONFIG_SECTION.c_str(), "report-crashlogs", CCrashReporter::ms_bReportingEnabled ? "true" : "false", ms_sDataPath.c_str());
 }
+
+int CConfigLoader::LoadNumber(const char* name, int defaultValue)
+{ return GetPrivateProfileInt(CONFIG_SECTION.c_str(), name, defaultValue, ms_sDataPath.c_str()); }
+
+void CConfigLoader::SaveNumber(const char* name, int value)
+{
+    EnsureCreated();
+    WritePrivateProfileString(CONFIG_SECTION.c_str(), name, std::to_string(value).c_str(), ms_sDataPath.c_str());
+}

@@ -31,6 +31,7 @@ enum eChaosGroup
     CHAOS_GROUP_PEDS,
     CHAOS_GROUP_PLACE,
     CHAOS_GROUP_VEHICLE_LOOK,
+    CHAOS_GROUP_SKY,
 };
 
 struct SChaosEffect
@@ -57,6 +58,8 @@ class CChaosEffects
 {
 public:
     static constexpr int EFFECT_THREE_AT_ONCE = 75;
+    // a warning, and then many of them. The host adds them, and it is never chosen like the others
+    static constexpr int EFFECT_EXPLOSION = 135;
 
     static void Init();
 

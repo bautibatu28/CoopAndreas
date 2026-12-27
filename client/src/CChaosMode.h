@@ -49,7 +49,8 @@ private:
     static void FinishVote();
     static uint32_t GetPause();  // from one to the next one, or to the next vote
     static void Start(int effect);
-    static void StartThree();
+    static void StartExplosion();
+    static void ProcessExplosion();
     static void AddActive(int effect);
 
     static void Vote(int option);
@@ -65,7 +66,11 @@ private:
     static inline bool ms_bChanged = false;
     static inline bool ms_bWasPaused = false;
     static inline bool ms_bVoteMode = false;
+    static inline int ms_nUntilExplosion = 0;  // how many effects before it
+    static inline int ms_nExplosionLeft = 0;   // how many are still to be added
+    static inline uint32_t ms_nExplosionAt = 0;  // when the next of them is added
 
+    static inline bool ms_bWasEnabled = false;
     static inline int ms_nMyOption = -1;
     static inline uint32_t ms_nMyVote = 0;  // when that vote ends
 };

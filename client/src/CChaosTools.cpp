@@ -357,32 +357,5 @@ void ChaosTools::Deform(RwMatrix* pMatrix, const CMatrix& axes, const CVector& c
     pMatrix->flags &= ~static_cast<RwUInt32>(rwMATRIXTYPEORTHONORMAL | rwMATRIXINTERNALIDENTITY);
 }
 
-// The messages in the middle of the screen
-
 void ChaosTools::DrawBox(float left, float top, float width, float height, const CRGBA& color)
 { CSprite2d::DrawRect(CRect(left, top, left + width, top + height), color); }
-
-int ChaosTools::GetTextWidth(const std::wstring& text)
-{
-    int width = 0;
-    for (const CTextSegment& segment : CDXFont::ParseColorSegments(text, 0))
-    {
-        width += CDXFont::GetTextWidth(segment.text);
-    }
-    return width;
-}
-
-void ChaosTools::DrawMessage(const std::wstring& text, float place)
-{
-    if (!CDXFont::m_pD3DXFont || text.empty())
-    {
-        return;
-    }
-    const int padding = CDXFont::m_fFontSize;
-    const int width = GetTextWidth(text);
-    const int x = (RsGlobal.maximumWidth - width) / 2;
-    const int y = static_cast<int>(RsGlobal.maximumHeight * place);
-    DrawBox(static_cast<float>(x - padding), static_cast<float>(y - padding / 2), static_cast<float>(width + padding * 2),
-        static_cast<float>(CDXFont::m_fFontSize + padding + 4), CRGBA(0, 0, 0, 175));
-    CDXFont::Draw(x, y, text, D3DCOLOR_ARGB(255, 255, 255, 255));
-}

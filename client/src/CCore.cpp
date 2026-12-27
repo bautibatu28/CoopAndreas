@@ -11,7 +11,9 @@
 #include <CFirstPerson.h>
 #include <CFreezeWatch.h>
 #include <CModLog.h>
+#include <CSound.h>
 #include <CInteractionSync.h>
+#include <CChaosHud.h>
 #include <CChaosMode.h>
 
 semver_t CCore::Version;
@@ -87,6 +89,7 @@ void CCore::Init()
     CHook::Init();
     CCustomCommandRegistrar::Register();
     CDXFont::Init();
+    CChaosHud::Init();
     CDiscordRPC::Init();
     COpCodeSync::Init();
     Events::initGameEvent.after += []
@@ -106,6 +109,7 @@ void CCore::Init()
         // disconnect from server
         CDiscordRPC::Destroy();
         CNetwork::Disconnect();
+        CSound::Shutdown();
         CModLog::HandleShutdown();
     };
     semver_parse(COOPANDREAS_VERSION, &CCore::Version);

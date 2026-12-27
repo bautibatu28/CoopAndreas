@@ -71,6 +71,4 @@ int GetParam(const SChaosRun& run);
 void Deform(RwMatrix* pMatrix, const CMatrix& axes, const CVector& center, const CVector& scale);
 
 void DrawBox(float left, float top, float width, float height, const CRGBA& color);
-int GetTextWidth(const std::wstring& text);
-void DrawMessage(const std::wstring& text, float place);  // `place`: 0 - the top of the screen, 1 - the bottom
 }  // namespace ChaosTools

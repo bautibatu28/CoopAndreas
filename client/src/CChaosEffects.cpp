@@ -2,6 +2,7 @@
 #include "CChaosEffects.h"
 #include "CAutoCoop.h"
 #include "CChaosExtra.h"
+#include "CChaosSky.h"
 #include "CChaosSync.h"
 #include "CChaosTools.h"
 #include "CEmoteSync.h"
@@ -10,7 +11,9 @@
 #include "CModLog.h"
 #include "CServerTime.h"
 #include "CSkinSync.h"
+#include "CSoundSynth.h"
 #include "SkinList.h"
+#include "UI/CBigFont.h"
 #include "network/packets/scripts.h"
 #include <Commands/Commands/CCommandTeleportPlayersToHostSafely.h>
 #include <deque>
@@ -1015,6 +1018,8 @@ static const SChaosEffect aEffects[] = {
         WEAPON_MINIGUN},
     {131, L"Misi\u00F3n fallada (mentira)", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionFailed, nullptr, nullptr},
     {CChaosEffects::EFFECT_THREE_AT_ONCE, L"\u00A1Tres a la vez!", 0, CHAOS_GROUP_NONE, false, nullptr, nullptr, nullptr},
+    {CChaosEffects::EFFECT_EXPLOSION, L"\u00A1Explosi\u00F3n de caos!", static_cast<uint32_t>(CSoundSynth::ALARM_SECONDS * S),
+        CHAOS_GROUP_NONE, false, nullptr, nullptr, nullptr},
 };
 
 static const std::vector<SChaosEffect>& GetTable()
@@ -1025,6 +1030,8 @@ static const std::vector<SChaosEffect>& GetTable()
         int count = 0;
         const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
         aTable.insert(aTable.end(), pExtra, pExtra + count);
+        const SChaosEffect* pSky = CChaosSky::GetAll(count);
+        aTable.insert(aTable.end(), pSky, pSky + count);
         return aTable;
     }();
     return aAll;
@@ -1194,6 +1201,7 @@ void CChaosEffects::Init()
     patch::RedirectCall(0x5E780A, CPed__Render_Hook);
 
     CChaosExtra::Init();
+    CChaosSky::Init();
 }
 
 void CChaosEffects::BeginFrame()
@@ -1412,8 +1420,14 @@ static void DrawBouncingBox()
 
     auto channel = [&](float phase) { return static_cast<uint8_t>(140.0f + 110.0f * sinf(time * 0.9f + phase)); };
     CSprite2d::DrawRect(CRect(x, y, x + width, y + height), CRGBA(channel(0.0f), channel(2.1f), channel(4.2f), 255));
-    CDXFont::Draw(static_cast<int>(x + (width - CDXFont::GetTextWidth(LABEL)) / 2),
-        static_cast<int>(y + (height - CDXFont::m_fFontSize) / 2), LABEL, D3DCOLOR_ARGB(255, 255, 255, 255));
+    if (CBigFont::Begin())
+    {
+        SBigText params;
+        params.x = x + width * 0.5f;
+        params.y = y + height * 0.5f;
+        CBigFont::Draw(BIG_FONT_TITLE, LABEL, params);
+        CBigFont::End();
+    }
 }
 
 // what is drawn is taken away from white
@@ -1494,6 +1508,7 @@ void CChaosEffects::DrawScreen()
     CChaosExtra::RestoreVehicles();
     if (!CCutsceneMgr::ms_running && !FrontEndMenuManager.m_bMenuActive)
     {
+        CChaosSky::Draw();
         CChaosExtra::Draw();
     }
 

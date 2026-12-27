@@ -25,4 +25,6 @@ public:
 
 	static void Init();
 	static void Save();
+	static int LoadNumber(const char* name, int defaultValue);
+	static void SaveNumber(const char* name, int value);
 };
