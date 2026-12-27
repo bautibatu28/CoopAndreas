@@ -104,18 +104,10 @@ PACKET_HANDLER(ePacketType::PED_REMOVE, Packets::Peds::PedRemove* pPedRemove, CN
         }
     }
 
-    // if nobody claimed the ped, remove it from all players' claim lists
-    for (auto p : CNetworkPlayerManager::m_pPlayers)
-    {
-        auto it = std::find(p->m_vPedClaims.begin(), p->m_vPedClaims.end(), pNetworkPed);
-        if (it != p->m_vPedClaims.end())
-        {
-            p->m_vPedClaims.erase(it);
-        }
-    }
-
+    // nobody claimed the ped
     GetPacketFactory().SendToAll(*pPedRemove, pNetworkPlayer);
     CNetworkPedManager::Remove(pNetworkPed);
+    delete pNetworkPed;
 }
 
 PACKET_HANDLER(ePacketType::PED_ONFOOT, Packets::Peds::PedOnFoot* pPedOnFoot, CNetworkPlayer* pNetworkPlayer)

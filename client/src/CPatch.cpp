@@ -160,13 +160,14 @@ void PatchPools()
     // push 8Ch -> push FFh
     patch::SetRaw(0x551282, (void*)"\x68\xFF\x00\x00\x00", 5);
 
-    // task pool (1000)
-    // push 1F4h -> push 3E8h
-    patch::SetRaw(0x55113E, (void*)"\x68\xE8\x03\x00\x00", 5);
+    // task pool (3000)
+    // push 1F4h -> push BB8h
+    // The original has 3.6 for every place for a pedestrian. With 255 of them, 1000 weren't enough if there were a lot
+    patch::SetRaw(0x55113E, (void*)"\x68\xB8\x0B\x00\x00", 5);
 
-    // event pool (511)
-    // push C8h -> push 1FFh
-    patch::SetRaw(0x551176, (void*)"\x68\xff\x01\x00\x00", 5);
+    // event pool (1000)
+    // push C8h -> push 3E8h
+    patch::SetRaw(0x551176, (void*)"\x68\xE8\x03\x00\x00", 5);
 
     // vehicle pool (255)
     // push 6Eh -> push FFh
@@ -190,9 +191,9 @@ void PatchPools()
     // The map alone takes 9972 of the original 10150, every loaded ped and vehicle model needs one more
     patch::SetRaw(0x551106, (void*)"\x68\x20\x4E\x00\x00", 5);
 
-    // EntryInfoNode pool (1012)
-    // push    1F4h -> push    3F4h
-    patch::SetUChar(0x550FB9 + 0x2, 0x3);
+    // EntryInfoNode pool (2036)
+    // push    1F4h -> push    7F4h
+    patch::SetUChar(0x550FB9 + 0x2, 0x7);
 }
 
 void FixCrashes()

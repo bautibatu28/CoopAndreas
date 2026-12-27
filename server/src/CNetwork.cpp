@@ -12,6 +12,19 @@
 #include <network/packets/peds.h>
 #include <network/packets/scripts.h>
 
+// a live game sends something at least every half a second
+static constexpr uint32_t DEAD_CONNECTION_TIME_MS = 5000;
+
+// The packet belongs to ENet only if somebody took it, otherwise it was never freed: a player alone in the server lost
+// megabytes of memory every minute, because everything that he sent was for the others
+static void DestroyIfUnused(ENetPacket* pENetPacket)
+{
+    if (pENetPacket->referenceCount == 0)
+    {
+        enet_packet_destroy(pENetPacket);
+    }
+}
+
 bool CNetwork::Init(unsigned short port)
 {
     if (enet_initialize() != 0)  // try to init enet
@@ -105,12 +118,8 @@ void CNetwork::HandlePlayerDisconnected(ENetEvent& event)
         return;
     }
 
-    CNetworkVehicle* vehicle = CNetworkVehicleManager::GetVehicle(pNetworkPlayer->m_vehicleId);
-
-    if (vehicle != nullptr)
-    {
-        vehicle->m_pPlayers[pNetworkPlayer->m_nSeatId] = nullptr;
-    }
+    // every vehicle, he may have been left in the seat of a previous one
+    CNetworkVehicleManager::RemovePlayerFromAll(pNetworkPlayer);
 
     if (Packets::Scripts::g_pLastEnExPlayerOwner == pNetworkPlayer)
     {
@@ -150,6 +159,23 @@ void CNetwork::HandlePlayerDisconnected(ENetEvent& event)
 void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::PlayerConnected& playerConnected)
 {
 #ifndef _DEBUG
+    // The game of this player was closed without saying goodbye and he is back: the old connection takes 30 seconds to expire,
+    // and until then he was told that his name was already taken
+    for (auto* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+    {
+        ENetPeer* pOldPeer = pNetworkPlayer->m_pPeer;
+        if (strncmp(pNetworkPlayer->m_Name, playerConnected.payload.name, sizeof(pNetworkPlayer->m_Name)) == 0 &&
+            enet_time_get() - pOldPeer->lastReceiveTime > DEAD_CONNECTION_TIME_MS)
+        {
+            ENetEvent event{};
+            event.type = ENET_EVENT_TYPE_DISCONNECT;
+            event.peer = pOldPeer;
+            HandlePlayerDisconnected(event);
+            enet_peer_reset(pOldPeer);
+            break;
+        }
+    }
+
     for (auto* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
     {
         if (strncmp(pNetworkPlayer->m_Name, playerConnected.payload.name, sizeof(pNetworkPlayer->m_Name)) == 0)
@@ -253,18 +279,21 @@ void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::Playe
         vehicleSpawnPacket.vehicleid = i->m_vehicleId;
         vehicleSpawnPacket.modelid = i->m_nModelId;
         vehicleSpawnPacket.pos = i->m_vecPosition;
-        vehicleSpawnPacket.rot = static_cast<float>(
-            i->m_vecRotation.z * (3.141592f / 180.0f));  // convert to radians TODO(v0.3.1-alpha): is this wrong?
+        vehicleSpawnPacket.rot = i->GetHeading();
         vehicleSpawnPacket.color1 = i->m_nPrimaryColor;
         vehicleSpawnPacket.color2 = i->m_nSecondaryColor;
+        vehicleSpawnPacket.createdBy = static_cast<eVehicleCreatedBy>(i->m_nCreatedBy);
         vehicleSpawnPacket.bIsTrain = i->m_bIsTrain;
         vehicleSpawnPacket.train = i->m_train;
         GetPacketFactory().Send(vehicleSpawnPacket, pNewNetworkPlayer);
 
-        Packets::Vehicles::VehicleDamage vehicleDamagePacket{};
-        vehicleDamagePacket.vehicleid = i->m_vehicleId;
-        vehicleDamagePacket.damageManager = i->m_damageManager;
-        GetPacketFactory().Send(vehicleDamagePacket, pNewNetworkPlayer);
+        if (i->m_bHasDamage)
+        {
+            Packets::Vehicles::VehicleDamage vehicleDamagePacket{};
+            vehicleDamagePacket.vehicleid = i->m_vehicleId;
+            vehicleDamagePacket.damageManager = i->m_damageManager;
+            GetPacketFactory().Send(vehicleDamagePacket, pNewNetworkPlayer);
+        }
 
         for (int component : i->m_pComponents)
         {
@@ -337,6 +366,7 @@ void CNetwork::SendPacketNoAuth_ENet(ENetPeer* pENetPeer, const uint8_t* data, i
     if (pENetPacket != nullptr)
     {
         enet_peer_send(pENetPeer, static_cast<uint8_t>(packetChannel), pENetPacket);
+        DestroyIfUnused(pENetPacket);
     }
 }
 
@@ -359,6 +389,7 @@ void CNetwork::SendPacket(CNetworkPlayer* pNetworkPlayer, const uint8_t* data, i
     if (pENetPacket != nullptr)
     {
         enet_peer_send(pNetworkPlayer->m_pPeer, static_cast<uint8_t>(packetChannel), pENetPacket);
+        DestroyIfUnused(pENetPacket);
     }
 }
 
@@ -385,5 +416,6 @@ void CNetwork::SendPacketToAll(const uint8_t* data, int dataSize, ePacketChannel
                 enet_peer_send(pNetworkPlayer->m_pPeer, static_cast<uint8_t>(packetChannel), pENetPacket);
             }
         }
+        DestroyIfUnused(pENetPacket);
     }
 }

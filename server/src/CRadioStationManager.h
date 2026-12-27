@@ -12,6 +12,8 @@ public:
     static void HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlayer);
     static void SendAllTo(CNetworkPlayer* pNetworkPlayer);
 
+    static void HandleOwnRadioClock(Packets::Radio::OwnRadioClock& packet, CNetworkPlayer* pNetworkPlayer);
+
 private:
     struct SStation
     {
@@ -22,5 +24,8 @@ private:
 
     static bool HasActiveLeader(const SStation& station);
 
+    static uint32_t GetOwnRadioBase();
+
     static SStation ms_aStations[RadioShared::LAST_STATION + 1];
+    static inline uint32_t ms_nOwnRadioBase = 0;  // 0 - it hasn't been chosen yet
 };

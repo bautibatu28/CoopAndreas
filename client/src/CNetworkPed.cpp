@@ -58,6 +58,19 @@ static bool LoadPedModel(int modelId, const char* specialModelName)
 CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector pos, unsigned char createdBy, char specialModelName[])
 {
     ePedType networkPedType = pedType;
+    m_pedId = pedid;
+    m_nPedType = networkPedType;
+    m_bSyncing = false;
+    m_nCreatedBy = createdBy;
+
+    // There is no room for more. The game crashed here, now this one just isn't seen. The rest is for the players
+    static constexpr int PLACES_FOR_PLAYERS = Config::MAX_SERVER_PLAYERS;
+    if (static_cast<int>(CPools::ms_pPedPool->GetNoOfFreeSpaces()) <= PLACES_FOR_PLAYERS)
+    {
+        CModLog::Note("no entran mas peatones, no se muestra el %d de otro jugador", modelId);
+        return;
+    }
+
     if (!LoadPedModel(modelId, specialModelName))
     {
         CModLog::Write("No se pudo cargar el personaje %d (%.7s) que mando otro jugador, pongo uno comun", modelId, specialModelName);
@@ -104,8 +117,11 @@ CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector p
 
     CChaosSync::ms_bCreatingNetworkPed = false;
 
-    assert(m_pPed && "could not allocate a slot for a new network ped, ped pool limit reached");
-    
+    if (!m_pPed)
+    {
+        return;
+    }
+
     m_pPed->RegisterReference((CEntity**)&m_pPed);
 
     m_pPed->m_nCreatedBy = 2;
@@ -118,11 +134,6 @@ CNetworkPed::CNetworkPed(pedid_t pedid, int modelId, ePedType pedType, CVector p
     m_pPed->SetPosn(pos);
     m_pPed->SetOrientation(0.f, 0.f, 0.f);
     CWorld::Add(m_pPed);
-
-    m_pedId = pedid;
-    m_nPedType = networkPedType;
-    m_bSyncing = false;
-    m_nCreatedBy = createdBy;
 
     // THIS IS AN EXPERIMENTAL SOLUTION FOR THE 0x4D68BA CRASH
     m_pPed->m_bStreamingDontDelete = true;

@@ -115,6 +115,8 @@ void CUtil::GiveWeaponByPacket(CNetworkPlayer* player, unsigned char weapon, uns
                 CUtil::GiveWeaponByPacket(player, WEAPON_DETONATOR, 1, false);
 
             int model = CUtil::GetWeaponModelById(weapon);
+            if (model < 0)
+                return;
 
             if(CStreaming::ms_aInfoForModel[model].m_nLoadState != LOADSTATE_LOADED)
             {
@@ -168,6 +170,8 @@ void CUtil::GiveWeaponByPacket(CNetworkPed* ped, unsigned char weapon, unsigned 
                 CUtil::GiveWeaponByPacket(ped, WEAPON_DETONATOR, 1, false);
 
             int model = CUtil::GetWeaponModelById(weapon);
+            if (model < 0)
+                return;
 
             if (CStreaming::ms_aInfoForModel[model].m_nLoadState != LOADSTATE_LOADED)
             {
@@ -349,4 +353,15 @@ void CUtil::WarpNetworkPlayersOutOfVehicle(CVehicle* vehicle)
     {
         WarpNetworkPlayerOutOfVehicle(vehicle, vehicle->m_apPassengers[i]);
     }
+}
+
+// The driver has disconnected, for example. The game deletes the people together with the vehicle, and this player too
+void CUtil::WarpLocalPlayerOutOfVehicle(CVehicle* vehicle)
+{
+    CPlayerPed* player = FindPlayerPed(0);
+    if (!player || !player->m_nPedFlags.bInVehicle || player->m_pVehicle != vehicle)
+        return;
+
+    CVector position = vehicle->GetPosition();
+    plugin::Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(CPools::GetPedRef(player), position.x, position.y, position.z + 0.5f);
 }

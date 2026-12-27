@@ -1,0 +1,67 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+#include "CChaosEffects.h"
+#include "network/packets/chaos.h"
+
+// From time to time there are three options, everybody votes, and the one which wins happens to everybody at once.
+//
+// The host decides everything and sends the whole state. All of them, the host too, only follow it: they begin what is in the
+// state and finish what isn't there anymore. There is nothing during the missions, one death would be enough to fail them
+class CChaosMode
+{
+public:
+    static void Reset();
+    static void Process();
+    static void Draw();
+
+    // disconnected
+    static void Stop();
+
+    // true - the message was for us, it isn't sent to the others
+    static bool HandleChatMessage(const std::wstring& text);
+    static bool WndProc(UINT message, WPARAM wParam, LPARAM lParam);
+
+    static void HandlePacket(const Packets::Chaos::ChaosModeState& packet);
+    static void HandlePacket(const Packets::Chaos::ChaosVote& packet);
+
+private:
+    using State = Packets::Chaos::ChaosModeState;
+
+    static bool IsPaused();
+    static void ProcessHost();
+    static void ProcessEffects();
+    static void FinishAll();
+    static void Run(SChaosRun& run, SChaosEffect::Function function, const char* what);
+
+    static void HandleCommand(const std::wstring& arguments);
+    static void Enable(bool isEnabled);
+    static void Send();
+
+    static bool IsAvailable(int effect, bool ignoreHistory);
+    static std::vector<int> GetAvailable(bool ignoreHistory);
+    static bool StartVote();
+    static void FinishVote();
+    static void Start(int effect);
+    static void StartThree();
+    static void AddActive(int effect);
+
+    static void Vote(int option);
+    static void CountVotes();
+
+    static State ms_state;
+    static std::vector<SChaosRun> ms_aRuns;
+
+    // the host
+    static std::map<uint32_t, int> ms_votes;  // player -> option
+    static std::vector<int> ms_aHistory;
+    static inline uint32_t ms_nLastSentAt = 0;  // GetTickCount
+    static inline bool ms_bChanged = false;
+    static inline bool ms_bWasPaused = false;
+
+    static inline int ms_nMyOption = -1;
+    static inline uint32_t ms_nMyVote = 0;  // when that vote ends
+};

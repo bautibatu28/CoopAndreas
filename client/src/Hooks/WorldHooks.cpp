@@ -94,7 +94,8 @@ static void __cdecl CWorld__Add_Hook(CEntity* entity)
         {
             CPed* ped = (CPed*)entity;
 
-            if (ped->m_nPedType > 1)
+            // it may be put in the world again, e.g. by a script
+            if (ped->m_nPedType > 1 && CNetworkPedManager::GetPed(ped) == nullptr)
             {
                 CNetworkPed* networkPed = CNetworkPed::CreateHosted(ped);
             }

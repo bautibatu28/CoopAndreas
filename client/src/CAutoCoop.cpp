@@ -322,7 +322,7 @@ bool CAutoCoop::CanStartMission(CPlayerPed* pPlayerPed)
 }
 
 // not while falling with a parachute, flying or swimming: the other ones would die there, and the mission would fail
-static bool IsSafePlace(CPlayerPed* pPlayerPed)
+bool CAutoCoop::IsSafePlace(CPlayerPed* pPlayerPed)
 {
     static constexpr float MAX_HEIGHT = 4.0f;
 
@@ -360,7 +360,7 @@ static void ProcessTeleport()
         nTeleportAskedAt = 0;
         return;
     }
-    if (passed < TELEPORT_DELAY_MS || CCutsceneMgr::ms_running || !IsSafePlace(pPlayerPed))
+    if (passed < TELEPORT_DELAY_MS || CCutsceneMgr::ms_running || !CAutoCoop::IsSafePlace(pPlayerPed))
     {
         return;
     }

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include "network/ids.h"
 #include "network/packet.h"
+#include "network/serializable_types.h"
 #include "serialize.h"
 
 // How the radio sync works:
@@ -14,7 +15,8 @@
 
 namespace RadioShared
 {
-// the stations that can be synced: from Playback FM to WCTR. The police radio and the user tracks are always local
+// the stations that can be synced: from Playback FM to WCTR. The police radio is always local. The own station, which takes the
+// place of the user tracks, doesn't need it: it is always on the air, and the clock of the server says where it is now
 static constexpr int FIRST_STATION = 1;
 static constexpr int LAST_STATION = 11;
 static constexpr int STATION_USER_TRACKS = 12;
@@ -31,9 +33,8 @@ static constexpr uint32_t LEADER_TIMEOUT_MS = 5000;
 inline bool IsSyncedStation(int station)
 { return station >= FIRST_STATION && station <= LAST_STATION; }
 
-// the user tracks are not announced, the others may not have any
 inline bool IsSharedVehicleStation(int station)
-{ return IsSyncedStation(station) || station == STATION_OFF; }
+{ return IsSyncedStation(station) || station == STATION_USER_TRACKS || station == STATION_OFF; }
 
 struct Timeline
 {
@@ -117,6 +118,43 @@ private:
         serialize_playerid(stream, senderPlayerid);
         serialize_vehicleid(stream, vehicleid);
         serialize_int(stream, station, RadioShared::FIRST_STATION, RadioShared::STATION_OFF);
+        return true;
+    }
+};
+
+// server -> client: where the own station is, (server time + base) % its length
+// host -> server: the host has moved it
+class OwnRadioClock : public Packet
+{
+    DEFINE_PACKET_TYPE(OwnRadioClock, ePacketType::OWN_RADIO_CLOCK, ePacketChannel::EVENT);
+
+public:
+    uint32_t base = 0;
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_uint32(stream, base);
+        return true;
+    }
+};
+
+// everyone -> everyone: the sender has the files of the own station, and which ones
+class OwnRadioFile : public Packet
+{
+    DEFINE_PACKET_TYPE(OwnRadioFile, ePacketType::OWN_RADIO_FILE, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    uint32_t fingerprint = 0;
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_uint32(stream, fingerprint);
         return true;
     }
 };

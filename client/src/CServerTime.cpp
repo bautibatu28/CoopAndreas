@@ -7,6 +7,7 @@ server_time_t g_serverTime = 0;
 uint32_t CServerTime::m_requestTick = 0;
 uint32_t CServerTime::m_lastUpdated = 0;
 int32_t CServerTime::m_serverTimeOffset = 0;
+bool CServerTime::m_bSynced = false;
 
 void CServerTime::Process()
 {
@@ -23,8 +24,25 @@ void CServerTime::Process()
     }
 }
 
+void CServerTime::Reset()
+{
+    m_requestTick = 0;
+    m_lastUpdated = 0;
+    m_serverTimeOffset = 0;
+    m_bSynced = false;
+    g_serverTime = 0;
+}
+
 void CServerTime::RecalculateServerTime()
 {
+    // It was the time since Windows was started. The others waited hours for the cars and pedestrians which were created in the
+    // moment when somebody joined, so they were invisible
+    if (!m_bSynced)
+    {
+        g_serverTime = 0;
+        return;
+    }
+
     g_serverTime = GetTickCount() + m_serverTimeOffset;
 
     CWeatherSync::ServerTimeRecalculated(g_serverTime);
@@ -32,9 +50,10 @@ void CServerTime::RecalculateServerTime()
 
 void CServerTime::RecalculateOffset(int32_t newOffset)
 {
-    if (m_serverTimeOffset == 0)
+    if (!m_bSynced)
     {
         m_serverTimeOffset = newOffset;
+        m_bSynced = true;
         return;
     }
 

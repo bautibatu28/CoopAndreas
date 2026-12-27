@@ -18,6 +18,17 @@ void CNetworkPedManager::Remove(CNetworkPed* ped)
     }
 }
 
+// Has to be called before deleting it: the next one may be created in the same address, and then it was given to the player who
+// had claimed the old one
+void CNetworkPedManager::RemoveClaims(CNetworkPed* ped)
+{
+    for (CNetworkPlayer* player : CNetworkPlayerManager::m_pPlayers)
+    {
+        auto& claims = player->m_vPedClaims;
+        claims.erase(std::remove(claims.begin(), claims.end(), ped), claims.end());
+    }
+}
+
 CNetworkPed* CNetworkPedManager::GetPed(pedid_t pedid)
 {
     if (!pedid.valid())
@@ -43,6 +54,7 @@ void CNetworkPedManager::RemoveAllHostedAndNotify(CNetworkPlayer* player)
         {
             packet.pedid = (*it)->m_pedId;
             GetPacketFactory().SendToAll(packet, player);
+            RemoveClaims(*it);
             delete *it;
             it = CNetworkPedManager::m_pPeds.erase(it);
         }

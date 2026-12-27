@@ -47,12 +47,36 @@ CNetworkVehicle* CNetworkVehicleManager::GetTractor(vehicleid_t trailerid)
     return nullptr;
 }
 
+void CNetworkVehicleManager::RemovePlayerFromAll(CNetworkPlayer* player)
+{
+    for (CNetworkVehicle* vehicle : m_pVehicles)
+    {
+        for (CNetworkPlayer*& occupant : vehicle->m_pPlayers)
+        {
+            if (occupant == player)
+            {
+                occupant = nullptr;
+            }
+        }
+    }
+}
+
 void CNetworkVehicleManager::RemoveAllHostedAndNotify(CNetworkPlayer* player)
 {
     for (auto it = CNetworkVehicleManager::m_pVehicles.begin(); it != CNetworkVehicleManager::m_pVehicles.end();)
     {
         if ((*it)->m_pSyncer == player)
         {
+            // somebody is still inside, so the vehicle stays with him. It was deleted together with him before
+            if (CNetworkPlayer* occupant = (*it)->GetAnyOccupant())
+            {
+                (*it)->m_pSyncer = nullptr;
+                (*it)->m_bUsedByPed = false;
+                (*it)->ReassignSyncer(occupant);
+                ++it;
+                continue;
+            }
+
             Packets::Vehicles::VehicleRemove packet{};
             packet.vehicleid = (*it)->m_vehicleId;
             GetPacketFactory().SendToAll(packet, player);

@@ -52,12 +52,14 @@ int8_t __fastcall CPed__GetWeaponSkill_Hook(CPed* This, SKIP_EDX, eWeaponType we
 
 void CStats__SetStatValue_Hook(eStats statID, float value)
 {
+	CStats::SetStatValue(statID, value);
+
+	// after it is changed, the others got the old one
 	if (CNetwork::m_bAuthenticated)
 	{
 		if (CStatsSync::GetSyncIdByInternal(statID) != -1)
 			CStatsSync::NotifyChanged();
 	}
-	CStats::SetStatValue(statID, value);
 }
 
 void __fastcall CPed__Dress_Hook(CPed* This, SKIP_EDX)

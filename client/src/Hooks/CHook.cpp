@@ -10,6 +10,7 @@
 #include "MissionAudioHooks.h"
 #include "RadioHooks.h"
 #include "../CFirstPerson.h"
+#include <CChaosEffects.h>
 #include "../CIntoxication.h"
 #include "../CSkinSync.h"
 #include "../CChaosSync.h"
@@ -40,6 +41,7 @@ void CHook::Init()
     MissionAudioHooks::InjectHooks();
     RadioHooks::InjectHooks();
     CFirstPerson::Init();
+    CChaosEffects::Init();
     CIntoxication::Init();
     CSkinSync::Init();
     CChaosSync::Init();

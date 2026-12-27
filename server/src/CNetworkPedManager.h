@@ -14,4 +14,5 @@ public:
     static void Remove(CNetworkPed* ped);
     static CNetworkPed* GetPed(pedid_t pedid);
     static void RemoveAllHostedAndNotify(CNetworkPlayer* player);
+    static void RemoveClaims(CNetworkPed* ped);
 };

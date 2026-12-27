@@ -75,12 +75,18 @@ bool CTaskSequenceSync::IsNeededToCollectParametes(eScriptCommands opcode)
                (IsOpCodeTaskSynced(opcode) && m_bSequenceOpened));
 }
 
+// the scripts also clear the sequences which don't exist anymore, and the index of them is -1
+static bool IsValidSequence(int sequenceId)
+{ return sequenceId >= 0 && sequenceId < CTaskSequences::NUM_SEQUENCES; }
+
 void OpenSequence()
 {
     m_sequenceTaskCount = 0;
     m_bSequenceOpened = true;
 
     int sequenceId = CTaskSequences::ms_iActiveSequence;
+    if (!IsValidSequence(sequenceId))
+        return;
 
     for (int i = 0; i < CTaskSequences::NUM_TASKS; ++i)
     {
@@ -98,6 +104,8 @@ void ClearSequence()
 {
     int sequenceId =
         CTheScripts::GetActualScriptThingIndex(COpCodeSync::scriptParamsBuffer[0].value, SCRIPT_THING_SEQUENCE_TASK);
+    if (!IsValidSequence(sequenceId))
+        return;
 
     for (int i = 0; i < CTaskSequences::NUM_TASKS; ++i)
     {
@@ -128,6 +136,8 @@ void PerformSequence()
 
     int sequenceId =
         CTheScripts::GetActualScriptThingIndex(COpCodeSync::scriptParamsBuffer[1].value, SCRIPT_THING_SEQUENCE_TASK);
+    if (!IsValidSequence(sequenceId))
+        return;
 
     /*
     packet structure:
@@ -188,6 +198,9 @@ void AddNewTask(eScriptCommands opcode)
     COpCodeSync::IsOpcodeSyncable(opcode, &idx, true);
 
     assert(idx != -1 && "an opcode exists in 'm_serializedSequences' but not found in 'syncedOpcodes'");
+
+    if (idx == -1 || !IsValidSequence(sequenceId) || m_sequenceTaskCount >= CTaskSequences::NUM_TASKS)
+        return;
 
     int dataSize = 0;
     m_serializedSequences[sequenceId][m_sequenceTaskCount] = COpCodeSync::SerializeOpcode(idx, dataSize);
@@ -251,15 +264,6 @@ void CTaskSequenceSync::HandlePacket(void* pData, int size)
     if (count == 0)
         return;
 
-    int sequenceId = -1;
-    Command<Commands::OPEN_SEQUENCE_TASK>(&sequenceId);
-
-    if (sequenceId == -1)
-    {
-        // CChat::AddMessage("CTaskSequenceSync::HandlePacket: can't open a new sequence");
-        return;
-    }
-
     CPed* ped = nullptr;
 
     if (!pedid.valid())
@@ -284,6 +288,18 @@ void CTaskSequenceSync::HandlePacket(void* pData, int size)
             return;
         }
         ped = FindPlayerPed(0);
+        if (ped == nullptr)
+            return;
+    }
+
+    // only now: it was never closed when the pedestrian didn't exist, and there are only 64 of them
+    int sequenceId = -1;
+    Command<Commands::OPEN_SEQUENCE_TASK>(&sequenceId);
+
+    if (sequenceId == -1)
+    {
+        // CChat::AddMessage("CTaskSequenceSync::HandlePacket: can't open a new sequence");
+        return;
     }
 
     CTaskSequenceSync::ms_bFailedToProcessSequence = false;
@@ -291,24 +307,26 @@ void CTaskSequenceSync::HandlePacket(void* pData, int size)
     int ptr = Packets::Scripts::PerformTaskSequence::HEADER_SIZE;
     for (int i = 0; i < count; i++)
     {
-        uint8_t len = *(uint8_t*)((int)pData + ptr);
+        if (ptr >= size)
+            break;
+
+        uint8_t len = *((uint8_t*)pData + ptr);
         ptr++;
+        if (ptr + len > size)
+            break;
 
         COpCodeSync::ms_bProcessingTaskSequence = true;
-        COpCodeSync::HandlePacket((uint8_t*)((int)pData + ptr), len);
+        COpCodeSync::HandlePacket((uint8_t*)pData + ptr, len);
+        COpCodeSync::ms_bProcessingTaskSequence = false;
 
         if (CTaskSequenceSync::ms_bFailedToProcessSequence == true)
         {
-            if (pData && size > 0)
-            {
-                ms_vTaskSequences.emplace_back((uint8_t*)pData, (uint8_t*)pData + size);
-            }
+            uint32_t queuedAt = ms_nProcessedQueuedAt != 0 ? ms_nProcessedQueuedAt : std::max<uint32_t>(GetTickCount(), 1);
+            ms_vTaskSequences.push_back({std::vector<uint8_t>((uint8_t*)pData, (uint8_t*)pData + size), queuedAt});
             Command<Commands::CLOSE_SEQUENCE_TASK>(sequenceId);
             Command<Commands::CLEAR_SEQUENCE_TASK>(sequenceId);
             return;
         }
-
-        COpCodeSync::ms_bProcessingTaskSequence = false;
 
         ptr += len;
     }

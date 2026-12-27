@@ -12,6 +12,8 @@ void CNetwork::Start()
     m_networkThread.Start(InitAsync);
 }
 
+static constexpr uint32_t CONNECT_TIMEOUT_MS = 5000;
+
 DWORD WINAPI CNetwork::InitAsync(LPVOID)
 {
     assert(strcmp(m_IpAddress, "") != 0 && "Wrong IP passed");
@@ -51,24 +53,49 @@ DWORD WINAPI CNetwork::InitAsync(LPVOID)
     }
 
     CChat::AddMessage("{63c7e8}[Network] {d6dce8}Connecting to the server...");
+    enet_peer_timeout(m_pPeer, 0, CONNECT_TIMEOUT_MS, CONNECT_TIMEOUT_MS);
+
     ENetEvent event;
+    uint32_t lastMessageAt = GetTickCount();
     while (!m_bConnected && !m_networkThread.IsStopRequested())
     {
-        if (enet_host_service(m_pENetHost, &event, 100) > 0 && event.type == ENET_EVENT_TYPE_CONNECT)
+        if (enet_host_service(m_pENetHost, &event, 100) > 0)
         {
-            m_bConnected = true;
-            m_bAuthenticated = false;
-            m_bHandshakePending = true;
-
-            CChat::AddMessage("{63c7e8}[Network] {78d99a}Successfully {cecedb}connected to the server.");
-        }
-        else if (!m_networkThread.IsStopRequested())
-        {
-            static uint32_t lastRetryingMsg = 0;
-            if (GetTickCount() - lastRetryingMsg >= 2000)
+            if (event.type == ENET_EVENT_TYPE_CONNECT)
             {
-                CChat::AddMessage("{63c7e8}[Network] {e8b86d}Failed to connect. Retrying...");
-                lastRetryingMsg = GetTickCount();
+                // a bad connection for a few seconds isn't a reason to leave: the game has to be restarted to come back
+                enet_peer_timeout(m_pPeer, 0, 30000, 60000);
+
+                m_bConnected = true;
+                m_bAuthenticated = false;
+                m_bHandshakePending = true;
+
+                CChat::AddMessage("{63c7e8}[Network] {78d99a}Successfully {cecedb}connected to the server.");
+                break;
+            }
+            if (event.type == ENET_EVENT_TYPE_RECEIVE)
+            {
+                enet_packet_destroy(event.packet);
+            }
+        }
+
+        // ENet gives up after a while. It said that it was retrying, but it wasn't: a game which was opened before the server
+        // never got in
+        if (m_pPeer->state == ENET_PEER_STATE_DISCONNECTED || m_pPeer->state == ENET_PEER_STATE_ZOMBIE)
+        {
+            enet_peer_reset(m_pPeer);
+            enet_address_set_host(&address, m_IpAddress);
+            address.port = m_nPort;
+            ENetPeer* pPeer = enet_host_connect(m_pENetHost, &address, (int)ePacketChannel::COUNT, packedVersion);
+            if (pPeer != nullptr)
+            {
+                m_pPeer = pPeer;
+                enet_peer_timeout(m_pPeer, 0, CONNECT_TIMEOUT_MS, CONNECT_TIMEOUT_MS);
+            }
+            if (GetTickCount() - lastMessageAt >= 10000)
+            {
+                lastMessageAt = GetTickCount();
+                CChat::AddMessage("{63c7e8}[Network] {e8b86d}El server no responde, sigo probando...");
             }
         }
     }
@@ -84,6 +111,10 @@ DWORD WINAPI CNetwork::InitAsync(LPVOID)
             if (packet != nullptr)
             {
                 enet_peer_send(m_pPeer, static_cast<uint8_t>(queuedPacket.channel), packet);
+                if (packet->referenceCount == 0)
+                {
+                    enet_packet_destroy(packet);  // it couldn't be sent, so nobody else will free it
+                }
                 ms_nBytesSentThisSecondCounter += static_cast<uint32_t>(queuedPacket.data.size());
                 ++m_nSentPackets;
             }

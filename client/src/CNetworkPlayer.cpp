@@ -29,6 +29,12 @@ CNetworkPlayer::CNetworkPlayer(playerid_t id, CVector position)
 
 void CNetworkPlayer::CreatePed(CVector position)
 {
+    // it will be tried again with the next position, the game crashes without a free place
+    if (CPools::ms_pPedPool->GetNoOfFreeSpaces() == 0)
+    {
+        return;
+    }
+
     unsigned int actorId = 0;
     int playerId = m_nSlot + 2;
 

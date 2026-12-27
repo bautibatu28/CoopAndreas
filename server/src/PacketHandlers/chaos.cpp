@@ -17,3 +17,18 @@ PACKET_HANDLER(ePacketType::CHAOS_STATE, Packets::Chaos::ChaosState* pChaosState
         GetPacketFactory().SendToAll(*pChaosState, pNetworkPlayer);
     }
 }
+
+PACKET_HANDLER(ePacketType::CHAOS_MODE_STATE, Packets::Chaos::ChaosModeState* pChaosModeState, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost)
+    {
+        GetPacketFactory().SendToAll(*pChaosModeState, pNetworkPlayer);
+    }
+}
+
+// everyone gets it, only the host counts
+PACKET_HANDLER(ePacketType::CHAOS_VOTE, Packets::Chaos::ChaosVote* pChaosVote, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosVote->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosVote, pNetworkPlayer);
+}

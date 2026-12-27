@@ -30,11 +30,14 @@
 #include <CCompatibilityChecker.h>
 #include <CWeatherSync.h>
 #include <CRadioSync.h>
+#include <COwnRadio.h>
 #include <CEmoteSync.h>
 #include <CFirstPerson.h>
 #include <CIntoxication.h>
 #include <CInteractionSync.h>
 #include <CSkinSync.h>
+#include <CChaosEffects.h>
+#include <CChaosMode.h>
 #include <CChaosSync.h>
 #include <CModLog.h>
 #include <CScriptGuard.h>
@@ -79,7 +82,7 @@ public:
                 CNetwork::ProcessReceive();
                 GetPacketBuffer().Process();
 
-                if (CNetwork::m_bAuthenticated)
+                if (CNetwork::m_bAuthenticated && CServerTime::IsSynced())
                 {
                     CRadioSync::Process();
                     CRadioVehicleSync::Process();
@@ -96,7 +99,7 @@ public:
             else if (bBeenConnected && !CNetwork::m_bConnected)
             {
                 bBeenConnected = false;
-                CChat::AddMessage("{d6dce8}[Network] Disconnected from the server.");
+                CChat::AddMessage("{63c7e8}[Network] {f07878}Se cort\xC3\xB3 la conexi\xC3\xB3n. Para volver a entrar cerr\xC3\xA1 y abr\xC3\xAD el juego");
                 CModLog::Write("Desconectado del server");
             }
         };
@@ -107,6 +110,7 @@ public:
             CDiscordRPCMgr::Update();
             CDebugVehicleSpawner::Process();
             CIntoxication::Process();
+            COwnRadio::Process();
 
             if (/*CNetwork::m_bConnected*/ CNetwork::m_bAuthenticated)
             {
@@ -243,6 +247,7 @@ public:
                 CSkinSync::Process();
                 CChaosSync::Process();
                 CAutoCoop::Process();
+                CChaosMode::Process();
                 CFirstPerson::Process();
 
                 static uint32_t crashHotkeyPressedAt = 0;
@@ -263,10 +268,14 @@ public:
                     crashHotkeyPressedAt = 0;
                 }
             }
-            else if (CEmoteSync::IsActive())
+            else
             {
-                // disconnected while dancing, give the control back
-                CEmoteSync::Stop();
+                CChaosMode::Stop();
+                if (CEmoteSync::IsActive())
+                {
+                    // disconnected while dancing, give the control back
+                    CEmoteSync::Stop();
+                }
             }
         };
         Events::drawBlipsEvent += []
@@ -290,6 +299,7 @@ public:
             }*/
 
             CIntoxication::Draw();
+            CScriptGuard::Draw("el caos", CChaosMode::Draw);
             CScriptGuard::Draw("el punto de la mision", CNetworkCheckpoint::Process);
             CScriptGuard::Draw("los nombres", CNetworkPlayerNameTag::Process);
             CChat::Draw();

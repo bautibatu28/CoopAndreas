@@ -24,3 +24,14 @@ PACKET_HANDLER(ePacketType::RADIO_VEHICLE_STATION, Packets::Radio::RadioVehicleS
         GetPacketFactory().SendToAll(*pRadioVehicleStation);
     }
 }
+
+PACKET_HANDLER(ePacketType::OWN_RADIO_CLOCK, Packets::Radio::OwnRadioClock* pOwnRadioClock, CNetworkPlayer* pNetworkPlayer)
+{
+    CRadioStationManager::HandleOwnRadioClock(*pOwnRadioClock, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::OWN_RADIO_FILE, Packets::Radio::OwnRadioFile* pOwnRadioFile, CNetworkPlayer* pNetworkPlayer)
+{
+    pOwnRadioFile->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pOwnRadioFile, pNetworkPlayer);
+}

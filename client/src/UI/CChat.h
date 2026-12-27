@@ -22,6 +22,7 @@ public:
     inline static constexpr size_t CARET_BLINKING_INTERVAL = 500;
 
     static std::vector<CChatMessage> m_aMessages;
+    static std::vector<CChatMessage> m_aNewMessages;  // from any thread, they are moved to the other ones when it is drawn
     static std::vector<std::wstring> m_aPrevMessages;
     static uint8_t m_nCurrentPrevMessageIndex;
     static std::wstring m_sInputText;

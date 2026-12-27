@@ -19,7 +19,7 @@ void CNetworkPlayerWaypoint::Process()
 
 		CRadar::DrawRadarSprite(eRadarSprite::RADAR_SPRITE_WAYPOINT, screen.x, screen.y, 255);
 
-		if (FrontEndMenuManager.m_bDrawRadarOrMap) 
+		if (FrontEndMenuManager.m_bDrawRadarOrMap && CDXFont::m_pD3DXFont)
 		{
 			std::string name = player->GetName();
 			D3DCOLOR shadowColor = D3DCOLOR_RGBA(0, 0, 0, 255);

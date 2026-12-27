@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CFirstPerson.h"
+#include "CChaosEffects.h"
 #include "CEmoteSync.h"
 #include <CScene.h>
 
@@ -24,6 +25,7 @@ static const uintptr_t aFind3rdPersonTargetCalls[] = {
 static void __fastcall CCamera__CalculateDerivedValues_Hook(CCamera* This, SKIP_EDX, bool mirror, bool oriented)
 {
     CFirstPerson::MoveCamera(This);
+    CChaosEffects::MoveCamera(This);
     plugin::CallMethod<0x5150E0, CCamera*, bool, bool>(This, mirror, oriented);
 }
 
@@ -63,14 +65,36 @@ bool CFirstPerson::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
         return false;
     }
 
-    ms_bEnabled = !ms_bEnabled;
+    if (!ms_bForced)
+    {
+        SetEnabled(!ms_bEnabled);
+    }
+    return true;
+}
+
+void CFirstPerson::SetEnabled(bool isEnabled)
+{
+    ms_bEnabled = isEnabled;
     ms_bWasInVehicle = false;  // choose the bumper camera if the player is in a vehicle
     if (!ms_bEnabled && ms_nSavedCarZoom >= 0)
     {
         TheCamera.m_nCarZoom = ms_nSavedCarZoom;
         ms_nSavedCarZoom = -1;
     }
-    return true;
+}
+
+void CFirstPerson::SetForced(bool isForced)
+{
+    if (isForced == ms_bForced)
+    {
+        return;
+    }
+    ms_bForced = isForced;
+    if (isForced)
+    {
+        ms_bEnabledBefore = ms_bEnabled;
+    }
+    SetEnabled(isForced || ms_bEnabledBefore);
 }
 
 bool CFirstPerson::IsUsable(CCamera* pCamera)

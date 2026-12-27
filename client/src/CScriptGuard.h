@@ -18,6 +18,9 @@ public:
     static void ProcessPacket(Packet* pPacket);
     static void Draw(const char* name, void (*pDraw)());
 
+    // false - it has failed
+    static bool Try(void (*pFunction)());
+
     // Gives back the places of the entities which were deleted only by half. The game takes them for real ones and crashes
     static void FreeDeadEntities();
 };

@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include <algorithm>
+#include <chrono>
 #include "CRadioStationManager.h"
 
 CRadioStationManager::SStation CRadioStationManager::ms_aStations[RadioShared::LAST_STATION + 1];
@@ -63,8 +65,33 @@ void CRadioStationManager::HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlay
     }
 }
 
+// The time of the day, so the station doesn't begin again every time the server is started
+uint32_t CRadioStationManager::GetOwnRadioBase()
+{
+    if (ms_nOwnRadioBase == 0)
+    {
+        auto now = std::chrono::system_clock::now().time_since_epoch();
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+        ms_nOwnRadioBase = std::max(static_cast<uint32_t>(ms) - g_serverTime, 1u);
+    }
+    return ms_nOwnRadioBase;
+}
+
+void CRadioStationManager::HandleOwnRadioClock(Packets::Radio::OwnRadioClock& packet, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost && packet.base != 0)
+    {
+        ms_nOwnRadioBase = packet.base;
+        GetPacketFactory().SendToAll(packet, pNetworkPlayer);
+    }
+}
+
 void CRadioStationManager::SendAllTo(CNetworkPlayer* pNetworkPlayer)
 {
+    Packets::Radio::OwnRadioClock ownRadioClock{};
+    ownRadioClock.base = GetOwnRadioBase();
+    GetPacketFactory().Send(ownRadioClock, pNetworkPlayer);
+
     for (int i = RadioShared::FIRST_STATION; i <= RadioShared::LAST_STATION; i++)
     {
         if (HasActiveLeader(ms_aStations[i]))

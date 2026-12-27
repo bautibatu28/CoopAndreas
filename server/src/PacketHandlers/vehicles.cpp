@@ -45,7 +45,16 @@ PACKET_HANDLER(
         {
             GetPacketFactory().SendToAll(*pVehicleRemove, pNetworkPlayer);
 
+            for (CNetworkPlayer* occupant : vehicle->m_pPlayers)
+            {
+                if (occupant && occupant->m_vehicleId == vehicle->m_vehicleId)
+                {
+                    occupant->m_vehicleId = vehicleid_t();
+                    occupant->m_nSeatId = -1;
+                }
+            }
             CNetworkVehicleManager::Remove(vehicle);
+            delete vehicle;
         }
         else
         {
@@ -140,7 +149,11 @@ PACKET_HANDLER(
     if (auto pNetworkVehicle = CNetworkVehicleManager::GetVehicle(pVehicleEnter->vehicleid))
     {
         if (pVehicleEnter->bPassenger)
-            pNetworkVehicle->SetOccupant(pVehicleEnter->seatid + 1, pNetworkPlayer);
+        {
+            // -1 if the game doesn't know which one it is, that isn't the seat of the driver
+            if (pVehicleEnter->seatid >= 0)
+                pNetworkVehicle->SetOccupant(pVehicleEnter->seatid + 1, pNetworkPlayer);
+        }
         else
             pNetworkVehicle->SetOccupant(0, pNetworkPlayer);
 
@@ -173,6 +186,7 @@ PACKET_HANDLER(
     if (auto pNetworkVehicle = CNetworkVehicleManager::GetVehicle(pVehicleDamage->vehicleid))
     {
         pNetworkVehicle->m_damageManager = pVehicleDamage->damageManager;
+        pNetworkVehicle->m_bHasDamage = true;
 
         GetPacketFactory().SendToAll(*pVehicleDamage, pNetworkPlayer);
     }
@@ -187,7 +201,11 @@ PACKET_HANDLER(ePacketType::VEHICLE_COMPONENT_ADD, Packets::Vehicles::VehicleCom
 {
     if (auto pNetworkVehicle = CNetworkVehicleManager::GetVehicle(pVehicleComponentAdd->vehicleid))
     {
-        pNetworkVehicle->m_pComponents.push_back(pVehicleComponentAdd->componentid);
+        auto& components = pNetworkVehicle->m_pComponents;
+        if (std::find(components.begin(), components.end(), pVehicleComponentAdd->componentid) == components.end())
+        {
+            components.push_back(pVehicleComponentAdd->componentid);
+        }
 
         GetPacketFactory().SendToAll(*pVehicleComponentAdd, pNetworkPlayer);
     }
@@ -225,7 +243,7 @@ PACKET_HANDLER(ePacketType::VEHICLE_PASSENGER_UPDATE,
         pVehiclePassengerUpdate->senderPlayerid = pNetworkPlayer->m_playerId;
         GetPacketFactory().SendToAll(*pVehiclePassengerUpdate, pNetworkPlayer);
 
-        pNetworkVehicle->SetOccupant(pVehiclePassengerUpdate->seatid + 1, pNetworkPlayer);
+        pNetworkVehicle->SetOccupant(std::max<int>(pVehiclePassengerUpdate->seatid, 0) + 1, pNetworkPlayer);
 
         if (pNetworkVehicle->m_nCreatedBy == MISSION_VEHICLE)
         {

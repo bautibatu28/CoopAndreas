@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CRadioSync.h"
+#include "COwnRadio.h"
 #include "CServerTime.h"
 
 using namespace RadioEngine;
@@ -173,6 +174,17 @@ void CRadioSync::StartRadio(SManager& manager, int station, int8_t bassSetting, 
             requested.trackTypes[i] = TRACK_NONE;
             requested.trackIndices[i] = -1;
         }
+    }
+    else if (station == RadioShared::STATION_USER_TRACKS && COwnRadio::IsAvailable())
+    {
+        // one endless track, it finds by itself where it has to be
+        for (int i = 0; i < RadioEngine::QUEUE_SIZE; i++)
+        {
+            requested.trackQueue[i] = i == 0 ? COwnRadio::TRACK_ID : -1;
+            requested.trackTypes[i] = i == 0 ? TRACK_USER : TRACK_NONE;
+            requested.trackIndices[i] = i == 0 ? 0 : -1;
+        }
+        requested.playTime = 0;
     }
     else if (CNetwork::m_bAuthenticated && RadioShared::IsSyncedStation(station) && IsFollowing(ms_aStations[station]))
     {
@@ -647,11 +659,21 @@ void CRadioVehicleSync::HandlePacket(const Packets::Radio::RadioVehicleStation& 
         return;
     }
 
-    ms_mapStations[packet.vehicleid] = packet.station;
+    // Without the files there is only silence instead of the own station. Don't make the others leave it
+    int station = packet.station;
+    if (station == RadioShared::STATION_USER_TRACKS && !COwnRadio::IsAvailable())
+    {
+        station = RadioShared::STATION_OFF;
+        if (isInside)
+        {
+            COwnRadio::TellThatFileIsMissing();
+        }
+    }
+    ms_mapStations[packet.vehicleid] = station;
 
     if (isInside)
     {
-        ms_nTarget = packet.station;
+        ms_nTarget = station;
         ms_nTargetSince = g_serverTime;
         ms_nLastRetuneAt = 0;
         return;
@@ -661,7 +683,7 @@ void CRadioVehicleSync::HandlePacket(const Packets::Radio::RadioVehicleStation& 
     CNetworkVehicle* pNetworkVehicle = CNetworkVehicleManager::GetVehicle(packet.vehicleid);
     if (pNetworkVehicle && pNetworkVehicle->m_pVehicle)
     {
-        pNetworkVehicle->m_pVehicle->m_vehicleAudio.m_settings.m_nRadioID = static_cast<eRadioID>(packet.station);
+        pNetworkVehicle->m_pVehicle->m_vehicleAudio.m_settings.m_nRadioID = static_cast<eRadioID>(station);
     }
 }
 
@@ -726,7 +748,8 @@ void CRadioVehicleSync::Process()
         return;
     }
 
-    if (!RadioShared::IsSharedVehicleStation(station))
+    if (!RadioShared::IsSharedVehicleStation(station) ||
+        (station == RadioShared::STATION_USER_TRACKS && !COwnRadio::IsAvailable()))
     {
         return;
     }

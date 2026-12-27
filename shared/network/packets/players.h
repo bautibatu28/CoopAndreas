@@ -116,7 +116,7 @@ public:
     SWeaponSnapshot weaponSnapshot{};
     bool bDucking = false;
     bool bHasJetpack = false;
-    int8_t iFightingStyle{};
+    uint8_t iFightingStyle{};
     SKeySnapshot keySnapshot{};
 
 private:

@@ -7,8 +7,8 @@ public:
 	pedid_t m_pedId{};
 	CPed* m_pPed = nullptr;
 	bool m_bSyncing = false;
-	ePedType m_nPedType;
-	unsigned char m_nCreatedBy;
+	ePedType m_nPedType = PED_TYPE_CIVMALE;
+	unsigned char m_nCreatedBy = 0;
 	CVector m_vecVelocity{0.0f, 0.0f, 0.0f};
 	float m_fAimingRotation = 0.0f;
 	float m_fCurrentRotation = 0.0f;

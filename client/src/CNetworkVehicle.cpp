@@ -8,6 +8,8 @@ CNetworkVehicle::CNetworkVehicle(vehicleid_t vehicleid, int modelid, CVector pos
     {
         if (vehicle->m_pVehicle && vehicle->m_pVehicle->IsVTableValid())
         {
+            CUtil::WarpNetworkPlayersOutOfVehicle(vehicle->m_pVehicle);
+            CUtil::WarpLocalPlayerOutOfVehicle(vehicle->m_pVehicle);
             CWorld::Remove(vehicle->m_pVehicle);
             delete vehicle->m_pVehicle;
         }
@@ -119,6 +121,7 @@ CNetworkVehicle::~CNetworkVehicle()
         if (m_pVehicle && m_pVehicle->IsVTableValid())
         {
             CUtil::WarpNetworkPlayersOutOfVehicle(m_pVehicle);
+            CUtil::WarpLocalPlayerOutOfVehicle(m_pVehicle);
             CWorld::Remove(m_pVehicle);
             //CWorld::RemoveReferencesToDeletedObject(m_pVehicle); // ?
             delete m_pVehicle;

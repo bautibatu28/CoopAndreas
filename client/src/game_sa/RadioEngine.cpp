@@ -53,6 +53,30 @@ bool GetPlayback(SPlayback& playback)
     return true;
 }
 
+int GetTimeUntilNextBuffer()
+{
+    static constexpr uint32_t HALF_BUFFER_SIZE = 0x60000;
+    static constexpr uint32_t BYTES_PER_SAMPLE = 4;
+    static constexpr int GET_CURRENT_POSITION = 4;  // IDirectSoundBuffer::GetCurrentPosition
+
+    const uintptr_t channel = reinterpret_cast<uintptr_t>(AEAudioHardware.m_streamThread.m_pStreamingChannel);
+    void** pBuffer = channel ? *reinterpret_cast<void***>(channel + 0x8) : nullptr;
+    const uint32_t frequency = channel ? *reinterpret_cast<uint32_t*>(channel + 0x3C) : 0;
+    if (!pBuffer || frequency < 8000 || frequency > 96000)
+    {
+        return 0;
+    }
+
+    using GetCurrentPosition = HRESULT(__stdcall*)(void* This, DWORD* pPlayCursor, DWORD* pWriteCursor);
+    DWORD playCursor = 0;
+    void** pMethods = static_cast<void**>(*pBuffer);
+    reinterpret_cast<GetCurrentPosition>(pMethods[GET_CURRENT_POSITION])(pBuffer, &playCursor, nullptr);
+
+    // the other half is being heard now
+    const uint32_t left = HALF_BUFFER_SIZE - playCursor % HALF_BUFFER_SIZE;
+    return static_cast<int>(left / BYTES_PER_SAMPLE * 1000ull / frequency);
+}
+
 bool IsPaused()
 { return CTimer::m_UserPause || CTimer::m_CodePause; }
 

@@ -3,6 +3,17 @@
 #include "network/packet.h"
 #include "stdafx.h"
 
+// the stream always reads groups of 4 bytes, so the last one could be out of the packet
+static const uint8_t* PadPacket(const uint8_t* data, int dataSize)
+{
+    static std::vector<uint8_t> buffer;
+    buffer.assign(data, data + dataSize);
+    buffer.resize(buffer.size() + sizeof(uint32_t));
+    return buffer.data();
+}
+
+static constexpr server_time_t MAX_CLOCK_CORRECTION_MS = 1000;
+
 void CPacketFactory::Send(Packet& packet)
 {
     static uint8_t packetBuffer[10 * 1024];
@@ -15,7 +26,18 @@ void CPacketFactory::Send(Packet& packet)
 
     if (packet.GetChannel() != ePacketChannel::SYSTEM)  // <=v0.2.2-alpha compatibility
     {
-        packet.serverTime = g_serverTime;
+        // The clock is corrected twice a second and can go back a few milliseconds. The others process the packets by this time,
+        // so the deletion of a car could be processed before its creation, and the car stayed there forever
+        static server_time_t lastSentTime = 0;
+        if (CServerTime::IsSynced() && static_cast<int32_t>(lastSentTime - g_serverTime) > 0 &&
+            lastSentTime - g_serverTime < MAX_CLOCK_CORRECTION_MS)
+        {
+            packet.serverTime = lastSentTime;
+        }
+        else
+        {
+            packet.serverTime = lastSentTime = g_serverTime;
+        }
         writeStream.SerializeBits(packet.serverTime, 32);
     }
 
@@ -43,7 +65,7 @@ void CPacketFactory::Send(Packet& packet)
 
 void CPacketFactory::Receive(const uint8_t* data, int dataSize)
 {
-    serialize::ReadStream readStream = serialize::ReadStream(data, dataSize);
+    serialize::ReadStream readStream = serialize::ReadStream(PadPacket(data, dataSize), dataSize);
 
     uint32_t tempPacketType = 0;
     if (!readStream.SerializeBits(tempPacketType, 16))

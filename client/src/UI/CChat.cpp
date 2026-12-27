@@ -1,9 +1,14 @@
 #include "config.h"
 #include "stdafx.h"
 #include <CAutoCoop.h>
+#include <CChaosMode.h>
+#include <COwnRadio.h>
 #include "CUnicode.h"
+#include <mutex>
 
 std::vector<CChatMessage> CChat::m_aMessages{};
+std::vector<CChatMessage> CChat::m_aNewMessages{};
+static std::mutex newMessagesMutex;
 std::vector<std::wstring> CChat::m_aPrevMessages{};
 
 std::wstring CChat::m_sInputText = L"";
@@ -119,7 +124,11 @@ void CChat::MoveCaretDirection(bool isMoveRight)
 }
 
 void CChat::AddMessage(const std::vector<CTextSegment>& segs)
-{ m_aMessages.push_back(CChatMessage{segs, GetTickCount(), true}); }
+{
+    // the connection writes from its own thread, and the game crashed if the chat was being drawn in the same moment
+    std::lock_guard<std::mutex> lock(newMessagesMutex);
+    m_aNewMessages.push_back(CChatMessage{segs, GetTickCount(), true});
+}
 
 void CChat::AddMessage(const std::string& str)
 {
@@ -156,7 +165,7 @@ void CChat::AddMessageFast(const char* format, ...)
     seg.text.assign(CUnicode::ConvertUtf8ToUtf16(buffer));
     seg.color = DEFAULT_CHAT_COLOR(255);
     segs.push_back(seg);
-    m_aMessages.push_back(CChatMessage{segs, GetTickCount(), true});
+    AddMessage(segs);
 }
 
 void CChat::AddMessageRich(const std::wstring& str, bool isSplit)
@@ -277,6 +286,12 @@ std::vector<std::vector<CTextSegment>> CChat::SplitSegmentsByLength(const std::v
 
 void CChat::Draw()
 {
+    {
+        std::lock_guard<std::mutex> lock(newMessagesMutex);
+        m_aMessages.insert(m_aMessages.end(), m_aNewMessages.begin(), m_aNewMessages.end());
+        m_aNewMessages.clear();
+    }
+
     if (!CDXFont::m_pD3DXFont || m_aMessages.empty())
         return;
 
@@ -331,7 +346,7 @@ void CChat::Draw()
 
     if (m_aMessages.size() > CChat::MAX_MESSAGES)
     {
-        m_aMessages.erase(m_aMessages.begin());
+        m_aMessages.erase(m_aMessages.begin(), m_aMessages.end() - CChat::MAX_MESSAGES);
     }
 }
 
@@ -471,21 +486,17 @@ void CChat::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 if (!OpenClipboard(nullptr))
                     return;
 
-                HANDLE hData = GetClipboardData(CF_UNICODETEXT);
-
+                // another program can delete it as soon as the clipboard is closed
+                std::wstring clipboardText;
+                if (HANDLE hData = GetClipboardData(CF_UNICODETEXT))
+                {
+                    if (const wchar_t* wideText = static_cast<const wchar_t*>(GlobalLock(hData)))
+                    {
+                        clipboardText.assign(wideText, wcsnlen(wideText, GlobalSize(hData) / sizeof(wchar_t)));
+                        GlobalUnlock(hData);
+                    }
+                }
                 CloseClipboard();
-
-                if (!hData)
-                    return;
-
-                wchar_t* wideText = (wchar_t*)(GlobalLock(hData));
-
-                GlobalUnlock(hData);
-
-                if (!wideText)
-                    return;
-
-                std::wstring clipboardText(wideText);
 
                 clipboardText.erase(std::remove_if(clipboardText.begin(), clipboardText.end(),
                                         [](wchar_t c) { return (c == L'\r' || c == L'\n'); }),
@@ -523,6 +534,13 @@ void CChat::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 return;
 
             if (IsInputTextEmpty(m_sInputText))
+            {
+                m_sInputText.clear();
+                m_nCaretPos = 0;
+                return;
+            }
+
+            if (CChaosMode::HandleChatMessage(m_sInputText) || COwnRadio::HandleChatMessage(m_sInputText))
             {
                 m_sInputText.clear();
                 m_nCaretPos = 0;

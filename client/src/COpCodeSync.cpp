@@ -270,9 +270,9 @@ static uint16_t argCount = 0;
 void __fastcall CRunningScript__CollectParameters_Hook_SwitchParametersContext(
     CRunningScript* script, SKIP_EDX, uint16_t count)
 {
-    for (uint8_t i = argCount; i < count + argCount; i++)
+    for (int i = argCount; i < count + argCount; i++)
     {
-        ScriptParams[i - argCount] = COpCodeSync::scriptParamsBuffer[i].value;
+        ScriptParams[i - argCount] = i < NUM_SYNCED_PARAMS ? COpCodeSync::scriptParamsBuffer[i].value : 0;
     }
     argCount += count;
     /*memcpy(ScriptParams, scriptParamsBuffer, sizeof scriptParamsBuffer);*/
@@ -282,7 +282,9 @@ void __fastcall CRunningScript__ReadTextLabelFromScript_Hook_SwitchParametersCon
     CRunningScript* script, SKIP_EDX, char* ptr, uint8_t len)
 {
     memset(ptr, 0, len);
-    strncpy(ptr, textParamBuffer[currentStringIdx], textLengthBuffer[currentStringIdx]);
+    if (currentStringIdx >= NUM_SYNCED_PARAMS)
+        return;
+    strncpy(ptr, textParamBuffer[currentStringIdx], std::min(textLengthBuffer[currentStringIdx], len));
     currentStringIdx++;
 }
 
@@ -659,7 +661,12 @@ void BuildAndSendOpcode()
 
     int idx = 0;
     if (!COpCodeSync::IsOpcodeSyncable(lastOpCodeProcessed, &idx))
+    {
+        // don't leave them for the next command
+        scriptParamCount = 0;
+        textParamCount = 0;
         return;
+    }
 
     int entityHandle = COpCodeSync::scriptParamsBuffer[0].value;  // it is changed by SerializeOpcode
     bool isAuto = CAutoCoop::IsAutoScript(lastProcessedScript);
@@ -1114,12 +1121,13 @@ void __declspec(naked) FinishedOpcodeProcessing_Hook()
 static uint16_t argParamCount = 0;
 static void CollectParamsProperly()
 {
-    for (uint8_t i = scriptParamCount; i < scriptParamCount + argParamCount; i++)
+    int count = std::min<int>(scriptParamCount + argParamCount, NUM_SYNCED_PARAMS);
+    for (int i = scriptParamCount; i < count; i++)
     {
         COpCodeSync::scriptParamsBuffer[i].SetValue(ScriptParams[i - scriptParamCount]);
     }
 
-    scriptParamCount += argParamCount;
+    scriptParamCount = static_cast<uint16_t>(count);
 }
 
 void __declspec(naked) CRunningScript__CollectParameters_Hook_GetSyncingParams()
@@ -1163,7 +1171,7 @@ static char* textPointer;
 static uint8_t textLength;
 void CollectTextParameters()
 {
-    if (textPointer && lastProcessedScript &&
+    if (textPointer && lastProcessedScript && textParamCount < NUM_SYNCED_PARAMS &&
         (COpCodeSync::IsOpcodeSyncable(lastOpCodeProcessed) ||
             CTaskSequenceSync::IsNeededToCollectParametes((eScriptCommands)lastOpCodeProcessed)))
     {

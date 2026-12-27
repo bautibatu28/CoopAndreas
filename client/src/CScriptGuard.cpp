@@ -273,6 +273,20 @@ void CScriptGuard::ProcessPacket(Packet* pPacket)
     }
 }
 
+bool CScriptGuard::Try(void (*pFunction)())
+{
+    __try
+    {
+        pFunction();
+        return true;
+    }
+    __except (FilterNullPointer(GetExceptionInformation()->ExceptionRecord))
+    {
+        CWorld::PlayerInFocus = 0;
+        return false;
+    }
+}
+
 void CScriptGuard::Draw(const char* name, void (*pDraw)())
 {
     __try

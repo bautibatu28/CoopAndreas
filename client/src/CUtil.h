@@ -22,6 +22,7 @@ public:
 	static void SetPlayerJetpack(CNetworkPlayer* ped, bool set);
 	static std::string GetWeaponName(eWeaponType type);
 	static void WarpNetworkPlayersOutOfVehicle(CVehicle* vehicle);
+	static void WarpLocalPlayerOutOfVehicle(CVehicle* vehicle);
 
 	// For the tasks of getting in and out of a vehicle which are done at once and live on the stack. The vehicle remembers where
 	// `m_pTargetVehicle` is and writes null there when it is deleted. The task is gone by then, so it erased whatever was in its

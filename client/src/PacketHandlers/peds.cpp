@@ -11,6 +11,16 @@ PACKET_HANDLER(ePacketType::PED_SPAWN, Packets::Peds::PedSpawn* pPedSpawn)
         pPedSpawn->pos.x, pPedSpawn->pos.y, pPedSpawn->pos.z, pPedSpawn->pedType, pPedSpawn->createdBy);
 #endif
 
+    if (CNetworkPed* pExisting = CNetworkPedManager::GetPed(pPedSpawn->pedid))
+    {
+        if (pExisting->m_bSyncing)
+        {
+            return;
+        }
+        CNetworkPedManager::Remove(pExisting);
+        delete pExisting;
+    }
+
     CNetworkPed* pNetworkPed = new CNetworkPed(pPedSpawn->pedid, pPedSpawn->modelId, pPedSpawn->pedType, pPedSpawn->pos,
         pPedSpawn->createdBy, pPedSpawn->specialModelName);
 

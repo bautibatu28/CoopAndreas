@@ -12,6 +12,7 @@
 #include <CFreezeWatch.h>
 #include <CModLog.h>
 #include <CInteractionSync.h>
+#include <CChaosMode.h>
 
 semver_t CCore::Version;
 
@@ -26,7 +27,7 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
         return TRUE;
     }
     if (CInteractionSync::WndProc(message, wParam, lParam) || CEmoteMenu::WndProc(message, wParam, lParam) ||
-        CFirstPerson::WndProc(message, wParam, lParam))
+        CChaosMode::WndProc(message, wParam, lParam) || CFirstPerson::WndProc(message, wParam, lParam))
     {
         return 0;
     }

@@ -24,6 +24,9 @@ public:
     // whether the host may launch a mission of the story now: everybody has to be near
     static bool CanStartMission(CPlayerPed* pPlayerPed);
 
+    // the other players can be brought here without killing them
+    static bool IsSafePlace(CPlayerPed* pPlayerPed);
+
     static void Process();
 
     // the other players

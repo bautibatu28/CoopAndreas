@@ -10,4 +10,5 @@ public:
     static CNetworkVehicle* GetVehicle(vehicleid_t vehicleid);
     static CNetworkVehicle* GetTractor(vehicleid_t trailerid);
     static void RemoveAllHostedAndNotify(CNetworkPlayer* player);
+    static void RemovePlayerFromAll(CNetworkPlayer* player);
 };

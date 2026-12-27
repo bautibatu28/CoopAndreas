@@ -199,6 +199,7 @@ void CSkinSync::Reset()
         Load();
     }
     ms_aRemotes.clear();
+    ms_nTemporarySkin = NO_TEMPORARY_SKIN;
     ms_nSentSkin = MODEL_CJ;  // everyone is CJ by default
     CStreaming::RequestModel(MODEL_DEFAULT_PED, eStreamingFlags::GAME_REQUIRED);  // nobody may have released it
     ms_nLastSentAt = 0;
@@ -214,10 +215,16 @@ void CSkinSync::Select(int skin)
     }
 }
 
+void CSkinSync::SetTemporary(int skin)
+{
+    ms_nTemporarySkin = IsValidSkin(skin) ? skin : NO_TEMPORARY_SKIN;
+    ms_nSelectedAt = GetTickCount() - SEND_DELAY_MS;
+}
+
 void CSkinSync::Send()
 {
     Packets::Emotes::PlayerSkin packet{};
-    packet.skin = ms_nSkin;
+    packet.skin = GetCurrent();
     GetPacketFactory().Send(packet);
     ms_nLastSentAt = GetTickCount();
 }
@@ -248,18 +255,22 @@ void CSkinSync::Process()
 {
     uint32_t now = GetTickCount();
 
-    UpdateModel(FindPlayerPed(0), ms_nSkin);
+    int skin = GetCurrent();
+    UpdateModel(FindPlayerPed(0), skin);
 
-    if (ms_nSkin != ms_nSentSkin)
+    if (skin != ms_nSentSkin)
     {
         if (now - ms_nSelectedAt >= SEND_DELAY_MS)
         {
-            ms_nSentSkin = ms_nSkin;
+            ms_nSentSkin = skin;
             Send();
-            Save();
+            if (ms_nTemporarySkin == NO_TEMPORARY_SKIN)
+            {
+                Save();
+            }
         }
     }
-    else if (ms_nSkin != MODEL_CJ && now - ms_nLastSentAt >= SKIN_HEARTBEAT_MS)
+    else if (skin != MODEL_CJ && now - ms_nLastSentAt >= SKIN_HEARTBEAT_MS)
     {
         Send();  // for the players who have joined later
     }
@@ -279,7 +290,7 @@ void CSkinSync::Process()
     // the skins which have been skipped before they were loaded
     for (int model : std::vector<int>(aRequestedModels))
     {
-        bool isWanted = ms_nSkin == model || std::any_of(ms_aRemotes.begin(), ms_aRemotes.end(),
+        bool isWanted = skin == model || std::any_of(ms_aRemotes.begin(), ms_aRemotes.end(),
                                                  [&](const SRemote& remote) { return remote.skin == model; });
         if (!isWanted)
         {

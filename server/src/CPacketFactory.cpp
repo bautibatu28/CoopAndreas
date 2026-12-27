@@ -8,7 +8,16 @@
 
 static uint8_t packetBuffer[10 * 1024];
 
-static void BuildPacketStream(Packet& packet, serialize::WriteStream& writeStream, ePacketChannel& outPacketChannel,
+// the stream always reads groups of 4 bytes, so the last one could be out of the packet
+static const uint8_t* PadPacket(const uint8_t* data, int dataSize)
+{
+    static std::vector<uint8_t> buffer;
+    buffer.assign(data, data + dataSize);
+    buffer.resize(buffer.size() + sizeof(uint32_t));
+    return buffer.data();
+}
+
+static bool BuildPacketStream(Packet& packet, serialize::WriteStream& writeStream, ePacketChannel& outPacketChannel,
     ePacketReliability& outPacketReliability)
 {
     memset(packetBuffer, 0, sizeof(packetBuffer));  // is this necessary?
@@ -30,12 +39,13 @@ static void BuildPacketStream(Packet& packet, serialize::WriteStream& writeStrea
     if (!packet.SerializeWrite(writeStream))
     {
         logger::warn("SerializeWrite (packet type #%d) returned false", packetType);
-        return;
+        return false;
     }
     writeStream.Flush();
 
     outPacketChannel = packet.GetChannel();
     outPacketReliability = GetChannelReliability(outPacketChannel);
+    return true;
 }
 
 void CPacketFactory::Send(Packet& packet, CNetworkPlayer* pNetworkPlayer)
@@ -43,7 +53,10 @@ void CPacketFactory::Send(Packet& packet, CNetworkPlayer* pNetworkPlayer)
     serialize::WriteStream writeStream;
     ePacketChannel packetChannel{};
     ePacketReliability packetReliability{};
-    BuildPacketStream(packet, writeStream, packetChannel, packetReliability);
+    if (!BuildPacketStream(packet, writeStream, packetChannel, packetReliability))
+    {
+        return;
+    }
 
     CNetwork::SendPacket(
         pNetworkPlayer, writeStream.GetData(), writeStream.GetBytesProcessed(), packetChannel, packetReliability);
@@ -54,7 +67,10 @@ void CPacketFactory::SendPacketNoAuth_ENet(Packet& packet, ENetPeer* pENetPeer)
     serialize::WriteStream writeStream;
     ePacketChannel packetChannel{};
     ePacketReliability packetReliability{};
-    BuildPacketStream(packet, writeStream, packetChannel, packetReliability);
+    if (!BuildPacketStream(packet, writeStream, packetChannel, packetReliability))
+    {
+        return;
+    }
 
     CNetwork::SendPacketNoAuth_ENet(
         pENetPeer, writeStream.GetData(), writeStream.GetBytesProcessed(), packetChannel, packetReliability);
@@ -65,7 +81,10 @@ void CPacketFactory::SendToAll(Packet& packet, CNetworkPlayer* pNetworkPlayerToI
     serialize::WriteStream writeStream;
     ePacketChannel packetChannel{};
     ePacketReliability packetReliability{};
-    BuildPacketStream(packet, writeStream, packetChannel, packetReliability);
+    if (!BuildPacketStream(packet, writeStream, packetChannel, packetReliability))
+    {
+        return;
+    }
 
     CNetwork::SendPacketToAll(writeStream.GetData(), writeStream.GetBytesProcessed(), packetChannel, packetReliability,
         pNetworkPlayerToIgnore);
@@ -73,7 +92,7 @@ void CPacketFactory::SendToAll(Packet& packet, CNetworkPlayer* pNetworkPlayerToI
 
 void CPacketFactory::ReceivePacketNoAuth_ENet(const uint8_t* data, int dataSize, ENetPeer* pENetPeer)
 {
-    serialize::ReadStream readStream = serialize::ReadStream(data, dataSize);
+    serialize::ReadStream readStream = serialize::ReadStream(PadPacket(data, dataSize), dataSize);
 
     uint32_t tempPacketType = 0;
     if (!readStream.SerializeBits(tempPacketType, 16))
@@ -102,7 +121,7 @@ void CPacketFactory::ReceivePacketNoAuth_ENet(const uint8_t* data, int dataSize,
 
 void CPacketFactory::Receive(const uint8_t* data, int dataSize, CNetworkPlayer* pNetworkPlayer)
 {
-    serialize::ReadStream readStream = serialize::ReadStream(data, dataSize);
+    serialize::ReadStream readStream = serialize::ReadStream(PadPacket(data, dataSize), dataSize);
 
     uint32_t tempPacketType = 0;
     if (!readStream.SerializeBits(tempPacketType, 16))

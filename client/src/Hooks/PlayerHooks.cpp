@@ -139,6 +139,11 @@ static void __fastcall CWeapon__DoBulletImpact_Hook(CWeapon* weapon, SKIP_EDX, C
             weapon->DoBulletImpact(owner, victim, startPoint, endPoint, colPoint, incrementalHit);
         }
     }
+    else
+    {
+        // the machine guns of the planes and of the RC tank, they did nothing at all
+        weapon->DoBulletImpact(owner, victim, startPoint, endPoint, colPoint, incrementalHit);
+    }
 }
 
 static void __fastcall CPedIK__PointGunInDirection_Hook(

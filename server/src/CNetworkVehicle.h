@@ -19,14 +19,15 @@ public:
     CNetworkPlayer* m_pSyncer = nullptr;
     unsigned short m_nModelId;
     CVector m_vecPosition;
-    CVector m_vecRotation;
+    CVector m_vecRotation;  // where its front points to
     CVector m_vecVelocity;
     CNetworkPlayer* m_pPlayers[8] = {nullptr};
-    unsigned char m_nPrimaryColor;
-    unsigned char m_nSecondaryColor;
-    CDamageManager m_damageManager;
+    unsigned char m_nPrimaryColor = 0;
+    unsigned char m_nSecondaryColor = 0;
+    CDamageManager m_damageManager{};
+    bool m_bHasDamage = false;  // somebody has sent it
     std::vector<int> m_pComponents;
-    uint8_t m_nCreatedBy;
+    uint8_t m_nCreatedBy = 0;
     bool m_bUsedByPed = false;
     vehicleid_t m_trailerId{};
     bool m_bIsTrain = false;
@@ -35,6 +36,8 @@ public:
 
     void ReassignSyncer(CNetworkPlayer* newSyncer);
     void SetOccupant(int8_t seatid, CNetworkPlayer* player);
+    CNetworkPlayer* GetAnyOccupant() const;
+    float GetHeading() const;
 
     ~CNetworkVehicle() {}
 };

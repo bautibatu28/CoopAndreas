@@ -9,7 +9,7 @@ public:
 	int m_nModelId = 0;
 	char m_nPaintJob = -1;
 	bool m_bSyncing = false;
-	unsigned char m_nCreatedBy;
+	unsigned char m_nCreatedBy = 0;
 	Packets::Vehicles::VehicleDriverUpdate m_playerDriverSnapshot{};
 	CDamageManager m_oldDamageState{};
 

@@ -141,6 +141,10 @@ void CNetworkPlayerNameTag::Process()
 		float normalizedDistance = distance / MAX_DRAW_NICKNAME_DISTANCE;
 		CSprite::CalcScreenCoors(*(RwV3d*)&networkPlayerPos, &out, &width, &height, false, false);
 
+		// behind the camera: his name was drawn mirrored in front of it
+		if (out.z < 0.3f)
+			continue;
+
 		float scale = std::clamp(1.2f - normalizedDistance, 0.7f, 1.0f);
 		
 		// draw health bar

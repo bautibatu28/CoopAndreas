@@ -14,10 +14,14 @@ public:
 
     static bool IsEnabled() { return ms_bEnabled; }
 
+    // while it is forced the player can't switch it, then it is as it was before
+    static void SetForced(bool isForced);
+
     static void MoveCamera(CCamera* pCamera);
     static bool GetAimSource(CCamera* pCamera, CVector& source);
 
 private:
+    static void SetEnabled(bool isEnabled);
     static bool IsUsable(CCamera* pCamera);
     static CVector FindEyes(CPlayerPed* pPed, const CVector& front);
     static void TurnBody(CPlayerPed* pPed);
@@ -25,6 +29,8 @@ private:
     static constexpr int TOGGLE_KEY = 'P';
 
     static inline bool ms_bEnabled = false;
+    static inline bool ms_bForced = false;
+    static inline bool ms_bEnabledBefore = false;
     static inline bool ms_bActive = false;  // the last frame was in the first person
     static inline CVector ms_vecEyes{};
     static inline CVector ms_vecOffset{};  // smoothed, relative to the ped

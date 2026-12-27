@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CIntoxication.h"
+#include "CChaosEffects.h"
 
 // how long it takes to get completely sober from the maximum
 static constexpr float ALCOHOL_DURATION_MS = 240000.0f;
@@ -30,6 +31,12 @@ void CIntoxication::AddAlcohol(float amount)
 
 void CIntoxication::AddWeed(float amount)
 { ms_fWeed = std::min(ms_fWeed + amount, 1.0f); }
+
+void CIntoxication::Set(float alcohol, float weed)
+{
+    ms_fAlcohol = std::clamp(alcohol, 0.0f, 1.0f);
+    ms_fWeed = std::clamp(weed, 0.0f, 1.0f);
+}
 
 void CIntoxication::Process()
 {
@@ -74,6 +81,7 @@ void __cdecl CIntoxication::UpdatePads_Hook()
 {
     plugin::Call<0x541DD0>();  // CPad::UpdatePads
     Stagger();
+    CChaosEffects::ModifyControls();
 }
 
 void CIntoxication::Stagger()

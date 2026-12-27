@@ -5,12 +5,15 @@
 #include "network/packets/system.h"
 #include "stdafx.h"
 #include <CWeatherSync.h>
+#include <CServerTime.h>
 #include <CMoonSync.h>
 #include <CRadioSync.h>
+#include <COwnRadio.h>
 #include <CEmoteSync.h>
 #include <CIntoxication.h>
 #include <CInteractionSync.h>
 #include <CSkinSync.h>
+#include <CChaosMode.h>
 #include <CChaosSync.h>
 #include <CModLog.h>
 #include <CAutoCoop.h>
@@ -22,6 +25,7 @@ PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* 
         new CNetworkPlayer(pPlayerConnected->payload.GetPlayerId(), CVector(2246.506f, -1259.552f, 23.9531f));
     CNetworkPlayerManager::Add(pNetworkPlayer);
     CChaosSync::OnPlayerConnected();
+    COwnRadio::OnPlayerConnected();
 
     strcpy_s(pNetworkPlayer->m_Name, pPlayerConnected->payload.name);
     CModLog::Write("%s %s", pNetworkPlayer->m_Name,
@@ -64,7 +68,8 @@ PACKET_HANDLER(ePacketType::PLAYER_DISCONNECTED, Packets::System::PlayerDisconne
         else if (pPlayerDisconnected->payload.reason ==
                  Packets::System::PlayerDisconnected::DISCONNECTION_REASON_NAME_TAKEN)
         {
-            CChat::AddMessage("{63c7e8}[Network] {e8b86d}Nickname '%s' is already taken.", CLocalPlayer::m_Name);
+            CChat::AddMessage("{63c7e8}[Network] {e8b86d}Ya hay alguien que se llama '%s'. Eleg\xC3\xAD otro nombre", CLocalPlayer::m_Name);
+            CModLog::Write("No se pudo entrar: ya hay alguien que se llama %s", CLocalPlayer::m_Name);
         }
         CNetwork::Disconnect();
         return;
@@ -110,7 +115,9 @@ PACKET_HANDLER(ePacketType::PLAYER_HANDSHAKE, Packets::System::PlayerHandshake* 
     CInteractionSync::Reset();
     CSkinSync::Reset();
     CChaosSync::Reset();
+    CChaosMode::Reset();
 
+    CServerTime::Reset();
     CNetwork::m_bAuthenticated = true;
     CPatch::RevertTemporaryPatches();
     logger::info("Authenticated, playerid %s", to_string(pPlayerHandshake->yourid).c_str());

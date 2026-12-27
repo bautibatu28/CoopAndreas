@@ -19,6 +19,9 @@ CNetworkVehicle* CNetworkVehicleManager::GetVehicle(vehicleid_t vehicleid)
 }
 CNetworkVehicle* CNetworkVehicleManager::GetVehicle(CEntity* vehicle)
 {
+	if (vehicle == nullptr)
+		return nullptr;
+
 	for (int i = 0; i != m_pVehicles.size(); i++)
 	{
 		if (m_pVehicles[i]->m_pVehicle == vehicle)

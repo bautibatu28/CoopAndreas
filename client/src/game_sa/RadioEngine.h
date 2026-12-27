@@ -122,6 +122,9 @@ SManager& GetManager();
 int GetPlayingTrackId();
 int GetTrackCount();
 bool GetPlayback(SPlayback& playback);
+
+// For the audio thread, when it is asked for the next half of the sound buffer: how soon that half will be heard, ms
+int GetTimeUntilNextBuffer();
 bool IsPaused();
 
 // makes the audio thread play `nextTrackId` after `trackId`. Doesn't interrupt `trackId` if it is already playing

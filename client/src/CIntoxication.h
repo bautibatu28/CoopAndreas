@@ -13,6 +13,10 @@ public:
     static void AddAlcohol(float amount);
     static void AddWeed(float amount);
 
+    static float GetAlcohol() { return ms_fAlcohol; }
+    static float GetWeed() { return ms_fWeed; }
+    static void Set(float alcohol, float weed);
+
 private:
     static void __cdecl UpdatePads_Hook();
     static void Stagger();

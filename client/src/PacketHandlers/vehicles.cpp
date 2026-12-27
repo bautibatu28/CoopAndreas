@@ -342,7 +342,7 @@ PACKET_HANDLER(
     CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
     CPlayerPed* pPlayerPed = pNetworkPlayer->m_pPed;
 
-    if (pVehicle == nullptr || pPlayerPed == nullptr)
+    if (pVehicle == nullptr || pPlayerPed == nullptr || pVehiclePassengerUpdate->seatid < 0)
     {
         return;
     }
