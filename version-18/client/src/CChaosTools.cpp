@@ -1,0 +1,388 @@
+#include "stdafx.h"
+#include "CChaosTools.h"
+#include "CChaosSync.h"
+
+using namespace ChaosTools;
+
+static constexpr int PED_CREATED_BY_GAME = 1;
+
+static constexpr int MIN_FREE_VEHICLES = 35;  // out of 110
+static constexpr uint32_t FALL_PROOF_MAX_MS = 25000;
+
+// The player
+
+CPlayerPed* ChaosTools::GetPlayer()
+{
+    CPlayerPed* pPed = FindPlayerPed(0);
+    return pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->m_pPlayerData && pPed->IsAlive() ? pPed : nullptr;
+}
+
+bool ChaosTools::IsInVehicle(CPed* pPed)
+{ return pPed->m_nPedFlags.bInVehicle && pPed->m_pVehicle; }
+
+CVehicle* ChaosTools::GetDrivenVehicle(CPed* pPed)
+{ return IsInVehicle(pPed) && pPed->m_pVehicle->m_pDriver == pPed ? pPed->m_pVehicle : nullptr; }
+
+bool ChaosTools::IsSwimming(CPed* pPed)
+{ return pPed->m_pIntelligence->GetTaskSwim() != nullptr; }
+
+float ChaosTools::GetDistance(const CVector& a, const CVector& b)
+{ return (a - b).Magnitude(); }
+
+// the other players and this one, only the ones who are alive
+std::vector<std::pair<uint32_t, CPlayerPed*>> ChaosTools::GetPlayers()
+{
+    std::vector<std::pair<uint32_t, CPlayerPed*>> aPlayers;
+    if (CPlayerPed* pPed = GetPlayer())
+    {
+        aPlayers.emplace_back(CNetworkPlayerManager::m_localPlayerId.value(), pPed);
+    }
+    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+    {
+        CPlayerPed* pPed = pNetworkPlayer->m_pPed;
+        if (pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->IsAlive())
+        {
+            aPlayers.emplace_back(pNetworkPlayer->m_playerId.value(), pPed);
+        }
+    }
+    std::sort(aPlayers.begin(), aPlayers.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return aPlayers;
+}
+
+CPlayerPed* ChaosTools::FindNearestPlayer(const CVector& position, float maxDistance, CVehicle* pNotInVehicle)
+{
+    CPlayerPed* pNearest = nullptr;
+    for (const auto& player : GetPlayers())
+    {
+        if (pNotInVehicle && IsInVehicle(player.second) && player.second->m_pVehicle == pNotInVehicle)
+        {
+            continue;
+        }
+        float distance = GetDistance(player.second->GetPosition(), position);
+        if (distance < maxDistance)
+        {
+            maxDistance = distance;
+            pNearest = player.second;
+        }
+    }
+    return pNearest;
+}
+
+// Nobody would survive most of the effects otherwise. It is kept until the player is on the ground again
+
+static uint32_t nFallProofUntil = 0;
+static bool bFallProof = false;
+static bool bInvincible = false;
+static bool bProofsChanged = false;
+static uint32_t aSavedProofs[5];
+
+void ChaosTools::SetInvincible(bool isInvincible)
+{ bInvincible = isInvincible; }
+
+void ChaosTools::ProtectFromFall(uint32_t durationMs)
+{
+    uint32_t until = GetTickCount() + durationMs;
+    if (!bFallProof || static_cast<int32_t>(until - nFallProofUntil) > 0)
+    {
+        nFallProofUntil = until;
+    }
+    bFallProof = true;
+}
+
+void ChaosTools::ProcessProofs()
+{
+    CPlayerPed* pPed = FindPlayerPed(0);
+    if (!pPed || !pPed->m_pIntelligence)
+    {
+        return;
+    }
+    auto& flags = pPed->m_nPhysicalFlags;
+
+    if (bFallProof)
+    {
+        int32_t passed = static_cast<int32_t>(GetTickCount() - nFallProofUntil);
+        bool isDown = pPed->m_nPedFlags.bIsStanding || pPed->m_nPedFlags.bInVehicle || IsSwimming(pPed) || !pPed->IsAlive();
+        if (passed > static_cast<int32_t>(FALL_PROOF_MAX_MS) || (passed > 0 && isDown))
+        {
+            bFallProof = false;
+        }
+    }
+
+    bool isNeeded = bFallProof || bInvincible;
+    if (isNeeded && !bProofsChanged)
+    {
+        aSavedProofs[0] = flags.bCollisionProof;
+        aSavedProofs[1] = flags.bBulletProof;
+        aSavedProofs[2] = flags.bFireProof;
+        aSavedProofs[3] = flags.bMeleeProof;
+        aSavedProofs[4] = flags.bExplosionProof;
+    }
+    if (isNeeded || bProofsChanged)
+    {
+        flags.bCollisionProof = isNeeded ? 1 : aSavedProofs[0];
+        flags.bBulletProof = bInvincible ? 1 : aSavedProofs[1];
+        flags.bFireProof = bInvincible ? 1 : aSavedProofs[2];
+        flags.bMeleeProof = bInvincible ? 1 : aSavedProofs[3];
+        flags.bExplosionProof = bInvincible ? 1 : aSavedProofs[4];
+    }
+    bProofsChanged = isNeeded;
+}
+
+// Vehicles and pedestrians
+
+bool ChaosTools::IsTrain(CVehicle* pVehicle)
+{ return pVehicle->m_nVehicleType == VEHICLE_TRAIN; }
+
+// The ones which this player moves, the others would put them back
+std::vector<CVehicle*> ChaosTools::GetOwnVehicles(float maxDistance)
+{
+    std::vector<CVehicle*> aVehicles;
+    CPlayerPed* pPlayer = GetPlayer();
+    if (!pPlayer)
+    {
+        return aVehicles;
+    }
+    CVector center = pPlayer->GetPosition();
+    for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
+    {
+        CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
+        if (!pVehicle || !pVehicle->m_matrix || IsTrain(pVehicle) || pVehicle->m_nStatus == STATUS_WRECKED ||
+            pVehicle->m_bIsStaticWaitingForCollision || GetDistance(pVehicle->GetPosition(), center) > maxDistance)
+        {
+            continue;
+        }
+        bool isOwn = pNetworkVehicle->m_bSyncing;
+        if (pVehicle->m_pDriver && pVehicle->m_pDriver->IsPlayer())
+        {
+            isOwn = pVehicle->m_pDriver == pPlayer;
+        }
+        if (isOwn)
+        {
+            aVehicles.push_back(pVehicle);
+        }
+    }
+    return aVehicles;
+}
+
+std::vector<CPed*> ChaosTools::GetOwnPeds(float maxDistance, bool isInVehicle)
+{
+    std::vector<CPed*> aPeds;
+    CPlayerPed* pPlayer = GetPlayer();
+    if (!pPlayer)
+    {
+        return aPeds;
+    }
+    CVector center = pPlayer->GetPosition();
+    for (CNetworkPed* pNetworkPed : CNetworkPedManager::m_pPeds)
+    {
+        CPed* pPed = pNetworkPed->m_pPed;
+        if (pNetworkPed->m_bSyncing && IsRandomPed(pPed) && IsInVehicle(pPed) == isInVehicle &&
+            GetDistance(pPed->GetPosition(), center) <= maxDistance)
+        {
+            aPeds.push_back(pPed);
+        }
+    }
+    return aPeds;
+}
+
+// the parked ones don't move at all, and the traffic far away moves along its path without any physics
+void ChaosTools::WakeUp(CVehicle* pVehicle)
+{
+    if (pVehicle->m_nStatus == STATUS_SIMPLE)
+    {
+        CCarCtrl::SwitchVehicleToRealPhysics(pVehicle);
+    }
+    if (pVehicle->m_bIsStatic)
+    {
+        pVehicle->SetIsStatic(false);
+        pVehicle->AddToMovingList();
+    }
+}
+
+bool ChaosTools::IsRandomPed(CPed* pPed)
+{
+    return pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->IsAlive() && !pPed->IsPlayer() &&
+           pPed->m_nCreatedBy == PED_CREATED_BY_GAME;
+}
+
+void ChaosTools::Launch(CPed* pPed, float speed)
+{
+    if (IsInVehicle(pPed) || IsSwimming(pPed) || pPed->m_nPhysicalFlags.bAttachedToEntity)
+    {
+        return;
+    }
+    // while it is on the ground, the game doesn't let it go up
+    pPed->m_nPedFlags.bIsStanding = false;
+    pPed->m_nPedFlags.bWasStanding = false;
+    pPed->m_vecMoveSpeed.z = std::max(pPed->m_vecMoveSpeed.z, speed);
+}
+
+void ChaosTools::Launch(CVehicle* pVehicle, float speed)
+{
+    WakeUp(pVehicle);
+    pVehicle->m_vecMoveSpeed.z = std::max(pVehicle->m_vecMoveSpeed.z, speed);
+}
+
+float ChaosTools::GetRandom(float from, float to)
+{ return from + (to - from) * static_cast<float>(rand()) / static_cast<float>(RAND_MAX); }
+
+// the same for everybody
+uint32_t ChaosTools::Roll(const SChaosRun& run, uint32_t salt)
+{ return CChaosSync::Mix(CChaosSync::Mix(run.seed, 0x51A7), salt); }
+
+float ChaosTools::Roll(const SChaosRun& run, uint32_t salt, float from, float to)
+{ return from + (to - from) * static_cast<float>(Roll(run, salt) % 10000) / 9999.0f; }
+
+// true - it is time to do it once more
+bool ChaosTools::IsStep(SChaosRun& run, uint32_t intervalMs)
+{
+    if (run.elapsed < run.nextStepAt)
+    {
+        return false;
+    }
+    // the player who has just joined doesn't do all the previous ones at once
+    run.stepCount = static_cast<int>(run.elapsed / intervalMs);
+    run.nextStepAt = (run.stepCount + 1) * intervalMs;
+    return true;
+}
+
+bool ChaosTools::LoadModel(int model)
+{
+    if (!CModelInfo::ms_modelInfoPtrs[model])
+    {
+        return false;
+    }
+    if (CStreaming::ms_aInfoForModel[model].m_nLoadState == LOADSTATE_LOADED)
+    {
+        return true;
+    }
+    unsigned char oldFlags = CStreaming::ms_aInfoForModel[model].m_nFlags;
+    CStreaming::RequestModel(model, GAME_REQUIRED);
+    CStreaming::LoadAllRequestedModels(false);
+    if (!(oldFlags & GAME_REQUIRED))
+    {
+        CStreaming::SetModelIsDeletable(model);
+        CStreaming::SetModelTxdIsDeletable(model);
+    }
+    return CStreaming::ms_aInfoForModel[model].m_nLoadState == LOADSTATE_LOADED;
+}
+
+bool ChaosTools::GiveWeapon(CPed* pPed, int weapon, int ammo)
+{
+    int model = CUtil::GetWeaponModelById(static_cast<unsigned char>(weapon));
+    if (model <= 0 || !LoadModel(model))
+    {
+        return false;
+    }
+    int handle = CPools::GetPedRef(pPed);
+    Command<Commands::GIVE_WEAPON_TO_CHAR>(handle, weapon, ammo);
+    Command<Commands::SET_CURRENT_CHAR_WEAPON>(handle, weapon);
+    return true;
+}
+
+bool ChaosTools::CanCreateVehicle()
+{ return static_cast<int>(CPools::ms_pVehiclePool->GetNoOfFreeSpaces()) >= MIN_FREE_VEHICLES; }
+
+// The same as what the traffic consists of, so the game deletes it when everybody is far away
+CVehicle* ChaosTools::CreateVehicle(int model, const CVector& position, float heading)
+{
+    if (!CanCreateVehicle() || !LoadModel(model))
+    {
+        return nullptr;
+    }
+    CVehicle* pVehicle = CCarCtrl::GetNewVehicleDependingOnCarModel(model, RANDOM_VEHICLE);
+    if (!pVehicle)
+    {
+        return nullptr;
+    }
+    pVehicle->SetPosn(position);
+    pVehicle->SetOrientation(0.0f, 0.0f, heading);
+    pVehicle->m_nStatus = STATUS_ABANDONED;
+    pVehicle->m_eDoorLock = DOORLOCK_UNLOCKED;
+    CNetworkVehicle::CreateHosted(pVehicle);
+    CWorld::Add(pVehicle);
+    return pVehicle;
+}
+
+void ChaosTools::Explode(const CVector& position)
+{
+    // CExplosion::AddExplosion of the SDK sends a pointer to the position, but the game wants the position itself
+    plugin::Call<0x736A50, CEntity*, CEntity*, int, CVector, unsigned int, unsigned char, float, unsigned char>(
+        nullptr, nullptr, EXPLOSION_GRENADE, position, 0, 1, 0.6f, 0);
+}
+
+bool ChaosTools::IsOutside(CPed* pPed)
+{ return pPed->m_nAreaCode == 0; }
+
+void ChaosTools::Teleport(CPlayerPed* pPed, const CVector& position)
+{
+    if (IsInVehicle(pPed))
+    {
+        Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(CPools::GetPedRef(pPed), position.x, position.y, position.z);
+    }
+    Command<Commands::REQUEST_COLLISION>(position.x, position.y);
+    pPed->Teleport(position, false);
+    pPed->UpdateRwMatrix();
+}
+
+int ChaosTools::GetParam(const SChaosRun& run)
+{ return CChaosEffects::Find(run.id)->param; }
+
+bool ChaosTools::HasWheels(CVehicle* pVehicle)
+{
+    eVehicleType type = CUtil::GetVehicleType(pVehicle);
+    return type == VEHICLE_AUTOMOBILE || type == VEHICLE_MTRUCK || type == VEHICLE_QUAD || type == VEHICLE_BIKE;
+}
+
+// Makes what is drawn bigger or smaller along the axes of the entity, `center` stays where it is
+void ChaosTools::Deform(RwMatrix* pMatrix, const CMatrix& axes, const CVector& center, const CVector& scale)
+{
+    auto stretch = [&](RwV3d& vector, const CVector& origin)
+    {
+        float x = vector.x - origin.x;
+        float y = vector.y - origin.y;
+        float z = vector.z - origin.z;
+        float a = (x * axes.right.x + y * axes.right.y + z * axes.right.z) * scale.x;
+        float b = (x * axes.up.x + y * axes.up.y + z * axes.up.z) * scale.y;
+        float c = (x * axes.at.x + y * axes.at.y + z * axes.at.z) * scale.z;
+        vector.x = origin.x + axes.right.x * a + axes.up.x * b + axes.at.x * c;
+        vector.y = origin.y + axes.right.y * a + axes.up.y * b + axes.at.y * c;
+        vector.z = origin.z + axes.right.z * a + axes.up.z * b + axes.at.z * c;
+    };
+    const CVector none(0.0f, 0.0f, 0.0f);
+    stretch(pMatrix->right, none);
+    stretch(pMatrix->up, none);
+    stretch(pMatrix->at, none);
+    stretch(pMatrix->pos, center);
+    pMatrix->flags &= ~static_cast<RwUInt32>(rwMATRIXTYPEORTHONORMAL | rwMATRIXINTERNALIDENTITY);
+}
+
+// The messages in the middle of the screen
+
+void ChaosTools::DrawBox(float left, float top, float width, float height, const CRGBA& color)
+{ CSprite2d::DrawRect(CRect(left, top, left + width, top + height), color); }
+
+int ChaosTools::GetTextWidth(const std::wstring& text)
+{
+    int width = 0;
+    for (const CTextSegment& segment : CDXFont::ParseColorSegments(text, 0))
+    {
+        width += CDXFont::GetTextWidth(segment.text);
+    }
+    return width;
+}
+
+void ChaosTools::DrawMessage(const std::wstring& text, float place)
+{
+    if (!CDXFont::m_pD3DXFont || text.empty())
+    {
+        return;
+    }
+    const int padding = CDXFont::m_fFontSize;
+    const int width = GetTextWidth(text);
+    const int x = (RsGlobal.maximumWidth - width) / 2;
+    const int y = static_cast<int>(RsGlobal.maximumHeight * place);
+    DrawBox(static_cast<float>(x - padding), static_cast<float>(y - padding / 2), static_cast<float>(width + padding * 2),
+        static_cast<float>(CDXFont::m_fFontSize + padding + 4), CRGBA(0, 0, 0, 175));
+    CDXFont::Draw(x, y, text, D3DCOLOR_ARGB(255, 255, 255, 255));
+}
