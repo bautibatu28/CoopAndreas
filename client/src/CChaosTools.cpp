@@ -274,6 +274,13 @@ bool ChaosTools::GiveWeapon(CPed* pPed, int weapon, int ammo)
     {
         return false;
     }
+    if (!pPed->IsPlayer())
+    {
+        // not with the commands of the scripts: Rainbomizer gives another weapon there
+        pPed->GiveWeapon(static_cast<eWeaponType>(weapon), ammo, true);
+        pPed->SetCurrentWeapon(static_cast<eWeaponType>(weapon));
+        return true;
+    }
     int handle = CPools::GetPedRef(pPed);
     Command<Commands::GIVE_WEAPON_TO_CHAR>(handle, weapon, ammo);
     Command<Commands::SET_CURRENT_CHAR_WEAPON>(handle, weapon);

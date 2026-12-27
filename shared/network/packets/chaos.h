@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
+#include "config.h"
 #include "network/packet.h"
 #include "network/serializable_types.h"
 #include "serialize.h"
@@ -17,6 +19,36 @@ static constexpr int MAX_ACTIVE_EFFECTS = 14;
 static constexpr int MAX_EFFECT_ID = 255;
 static constexpr int EFFECT_NONE = 0;
 static constexpr int MAX_VOTES = 63;
+
+static constexpr int NEXTBOT_COUNT = 2;
+static constexpr float MAX_COORDINATE = 20000.0f;
+static constexpr float MAX_SPEED = 5.0f;
+
+// what one player does and the others have to do too
+enum eAction
+{
+    ACTION_PUSH_VEHICLE,  // only whoever moves it
+    ACTION_EXPLODE,
+    ACTION_EXPLODE_VEHICLE,
+    ACTION_COUNT
+};
+
+// false - it has been spoiled on the way, or somebody is joking
+template <typename Stream>
+bool SerializeVector(Stream& stream, CVector& vector, float limit)
+{
+    serialize_float(stream, vector.x);
+    serialize_float(stream, vector.y);
+    serialize_float(stream, vector.z);
+    for (float value : {vector.x, vector.y, vector.z})
+    {
+        if (Stream::IsReading && !(std::isfinite(value) && std::fabs(value) <= limit))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 }  // namespace ChaosShared
 
 namespace Packets::Chaos
@@ -137,6 +169,58 @@ private:
         serialize_uint32(stream, voteEndsAt);
         serialize_int(stream, option, 0, ChaosShared::OPTION_COUNT - 1);
         return true;
+    }
+};
+
+// player -> everyone
+class ChaosAction : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosAction, ePacketType::CHAOS_ACTION, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    int32_t action = ChaosShared::ACTION_PUSH_VEHICLE;
+    vehicleid_t vehicleid{};
+    CVector position{};
+    CVector speed{};
+    CVector turn{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_int(stream, action, 0, ChaosShared::ACTION_COUNT - 1);
+        if (action != ChaosShared::ACTION_EXPLODE)
+        {
+            serialize_vehicleid(stream, vehicleid);
+        }
+        if (action == ChaosShared::ACTION_PUSH_VEHICLE)
+        {
+            return ChaosShared::SerializeVector(stream, speed, ChaosShared::MAX_SPEED) &&
+                   ChaosShared::SerializeVector(stream, turn, ChaosShared::MAX_SPEED);
+        }
+        return ChaosShared::SerializeVector(stream, position, ChaosShared::MAX_COORDINATE);
+    }
+};
+
+// host -> everyone, several times per second: where the picture which chases the players is
+class ChaosNextbot : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosNextbot, ePacketType::CHAOS_NEXTBOT, ePacketChannel::SYNC);
+
+public:
+    int32_t index = 0;
+    uint32_t startedAt = 0;  // of its effect, so an old one isn't taken for the new one
+    CVector position{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_int(stream, index, 0, ChaosShared::NEXTBOT_COUNT - 1);
+        serialize_uint32(stream, startedAt);
+        return ChaosShared::SerializeVector(stream, position, ChaosShared::MAX_COORDINATE);
     }
 };
 }  // namespace Packets::Chaos

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CChaosSky.h"
 #include "CChaosTools.h"
+#include "CRainbowHud.h"
 #include "CSound.h"
 #include "UI/CShapes.h"
 #include <CCoronas.h>
@@ -258,6 +259,12 @@ static void ProcessFireworks(SChaosRun& run)
 static void EndFireworks(SChaosRun&)
 { bFireworks = false; }
 
+static void BeginRainbowHud(SChaosRun& run)
+{ CRainbowHud::Show(CChaosEffects::Find(run.id)->durationMs - run.elapsed); }
+
+static void EndRainbowHud(SChaosRun&)
+{ CRainbowHud::Hide(); }
+
 // the rainbow over the screen
 void CChaosSky::Draw()
 {
@@ -293,6 +300,7 @@ static const SChaosEffect aEffects[] = {
     {140, L"Niebla de colores", 35 * S, CHAOS_GROUP_SKY, false, nullptr, ProcessSky, EndSky, SKY_FOG},
     {141, L"Anteojos arco\u00EDris", 30 * S, CHAOS_GROUP_SCREEN, false, nullptr, ProcessLens, EndLens},
     {142, L"Fuegos artificiales", 30 * S, CHAOS_GROUP_NONE, false, BeginFireworks, ProcessFireworks, EndFireworks},
+    {143, L"Vida multicolor", 50 * S, CHAOS_GROUP_NONE, false, BeginRainbowHud, nullptr, EndRainbowHud},
 };
 
 const SChaosEffect* CChaosSky::GetAll(int& count)
@@ -306,4 +314,6 @@ void CChaosSky::Init()
     // CGame::Process -> CTimeCycle::Update
     CTimeCycle__Update_ptr = injector::GetBranchDestination(0x53C0DA).as_int();
     patch::RedirectCall(0x53C0DA, CTimeCycle__Update_Hook);
+
+    CRainbowHud::Init();
 }

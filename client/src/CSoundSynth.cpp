@@ -329,6 +329,51 @@ static std::vector<int16_t> MakeClick()
     return track.Finish(0.7f);
 }
 
+static std::vector<int16_t> MakeRing()
+{
+    CTrack track(1.5f);
+    for (int ring = 0; ring < 2; ring++)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            const float frequency = i % 2 == 0 ? 1046.5f : 1318.5f;
+            const float at = ring * 0.72f + i * 0.062f;
+            track.Add(at, 0.09f, Tone(WAVE_SQUARE, frequency, frequency, 10.0f, 0.4f, 4500.0f));
+            track.Add(at, 0.09f, Tone(WAVE_SINE, frequency * 2.0f, frequency * 2.0f, 14.0f, 0.3f));
+        }
+    }
+    track.AddEcho(0.07f);
+    return track.Finish(0.6f);
+}
+
+static std::vector<int16_t> MakeHangUp()
+{
+    CTrack track(1.3f);
+    for (int i = 0; i < 3; i++)
+    {
+        SNoteShape note = Tone(WAVE_SINE, 425.0f, 425.0f, 0.5f, 0.5f);
+        track.Add(i * 0.42f, 0.22f, note);
+    }
+    return track.Finish(0.4f);
+}
+
+static std::vector<int16_t> MakeFall()
+{
+    CTrack track(2.2f);
+    SNoteShape whistle = Tone(WAVE_SINE, 1750.0f, 420.0f, -0.35f, 0.4f);
+    whistle.attack = 0.5f;
+    whistle.vibrato = 0.008f;
+    whistle.vibratoSpeed = 11.0f;
+    track.Add(0.0f, 2.2f, whistle);
+    SNoteShape engine = Tone(WAVE_SAW, 340.0f, 130.0f, -0.4f, 0.25f, 1100.0f);
+    engine.attack = 0.7f;
+    engine.vibrato = 0.03f;
+    engine.vibratoSpeed = 23.0f;
+    track.Add(0.0f, 2.2f, engine);
+    track.AddEcho(0.1f);
+    return track.Finish(0.6f);
+}
+
 std::vector<int16_t> CSoundSynth::Make(eSound sound)
 {
     switch (sound)
@@ -365,6 +410,12 @@ std::vector<int16_t> CSoundSynth::Make(eSound sound)
             return MakeWrong();
         case SOUND_CLICK:
             return MakeClick();
+        case SOUND_RING:
+            return MakeRing();
+        case SOUND_HANG_UP:
+            return MakeHangUp();
+        case SOUND_FALL:
+            return MakeFall();
         default:
             return {};
     }

@@ -22,6 +22,9 @@ enum eSound
     SOUND_RIGHT,
     SOUND_WRONG,
     SOUND_CLICK,
+    SOUND_RING,       // the phone
+    SOUND_HANG_UP,
+    SOUND_FALL,       // a bomb or a plane is coming down
     SOUND_COUNT
 };
 

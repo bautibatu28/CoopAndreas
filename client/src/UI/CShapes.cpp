@@ -23,13 +23,24 @@ SShapeColor Shapes::FromHue(float hue, float saturation, float value, float alph
     return {channel(0.0f), channel(2.0f / 3.0f), channel(1.0f / 3.0f), alpha};
 }
 
-static void* pAlphaReference = nullptr;
+// what the game had before. The first values are the ones of its HUD
+static struct
+{
+    RwRenderState state;
+    void* pValue;
+} aPrevious[] = {{rwRENDERSTATEALPHATESTFUNCTIONREF, nullptr}, {rwRENDERSTATESHADEMODE, reinterpret_cast<void*>(rwSHADEMODEFLAT)},
+    {rwRENDERSTATETEXTUREADDRESS, reinterpret_cast<void*>(rwTEXTUREADDRESSWRAP)}};
 
 void Shapes::SetStates(RwRaster* pRaster)
 {
+    for (auto& previous : aPrevious)
+    {
+        RwRenderStateGet(previous.state, &previous.pValue);
+    }
     // the game may be skipping everything that is quite transparent
-    RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &pAlphaReference);
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, reinterpret_cast<void*>(1));
+    // the HUD of the game turns off the mixing of the colours of the corners
+    RwRenderStateSet(rwRENDERSTATESHADEMODE, reinterpret_cast<void*>(rwSHADEMODEGOURAUD));
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, pRaster);
     if (pRaster)
     {
@@ -45,8 +56,10 @@ void Shapes::ResetStates()
 {
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, reinterpret_cast<void*>(FALSE));
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
-    RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, reinterpret_cast<void*>(rwTEXTUREADDRESSWRAP));
-    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, pAlphaReference);
+    for (const auto& previous : aPrevious)
+    {
+        RwRenderStateSet(previous.state, previous.pValue);
+    }
 }
 
 void Shapes::Flush()

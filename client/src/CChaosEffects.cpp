@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "CChaosEffects.h"
 #include "CAutoCoop.h"
+#include "CChaosActions.h"
+#include "CChaosCall.h"
 #include "CChaosExtra.h"
 #include "CChaosSky.h"
 #include "CChaosSync.h"
@@ -9,9 +11,10 @@
 #include "CFirstPerson.h"
 #include "CIntoxication.h"
 #include "CModLog.h"
+#include "CNextbot.h"
 #include "CServerTime.h"
 #include "CSkinSync.h"
-#include "CSoundSynth.h"
+#include "CSound.h"
 #include "SkinList.h"
 #include "UI/CBigFont.h"
 #include "network/packets/scripts.h"
@@ -549,18 +552,12 @@ static void EndSkin(SChaosRun&)
 
 static void BeginWanted(SChaosRun&)
 {
-    if (CPlayerPed* pPed = GetPlayer())
-    {
-        pPed->CheatWantedLevel(5);
-    }
+    CChaosActions::SetWanted(5);
 }
 
 static void EndWanted(SChaosRun&)
 {
-    if (CPlayerPed* pPed = GetPlayer())
-    {
-        pPed->CheatWantedLevel(0);
-    }
+    CChaosActions::SetWanted(0);
 }
 
 struct SGift
@@ -777,7 +774,7 @@ static void ProcessAngryPeds(SChaosRun& run)
                 {
                     return;
                 }
-                pPed->m_nWeaponAccuracy = 25;
+                pPed->m_nWeaponAccuracy = weapon == WEAPON_MINIGUN ? 12 : 25;  // there has to be a chance
                 aAngryPeds.push_back(handle);
             }
             if (!pPed->m_pIntelligence->m_TaskMgr.FindActiveTaskByType(TASK_COMPLEX_KILL_PED_ON_FOOT))
@@ -943,7 +940,7 @@ static const SChaosEffect aEffects[] = {
         CONTROLS_TIRED},
     {31, L"Borrachera", 40 * S, CHAOS_GROUP_NONE, false, BeginDrunk, ProcessDrunk, EndDrunk, 0},
     {32, L"Viaje astral", 40 * S, CHAOS_GROUP_NONE, false, BeginDrunk, ProcessDrunk, EndDrunk, 1},
-    {33, L"Super pi\u00F1a", 45 * S, CHAOS_GROUP_NONE, false, BeginCheat, ProcessCheat, EndCheat, CHEAT_MEGA_PUNCH},
+    {33, L"Super pi\u00F1a", 60 * S, CHAOS_GROUP_NONE, false, BeginCheat, ProcessCheat, EndCheat, CHEAT_MEGA_PUNCH},
     {34, L"Balas infinitas", 45 * S, CHAOS_GROUP_NONE, false, BeginCheat, ProcessCheat, EndCheat, CHEAT_INFINITE_AMMO},
     {35, L"Invencibles", 25 * S, CHAOS_GROUP_NONE, false, BeginInvincible, nullptr, EndInvincible},
     {36, L"Un toque y mor\u00EDs", 25 * S, CHAOS_GROUP_NONE, true, BeginOneTouch, ProcessOneTouch, EndOneTouch},
@@ -1030,8 +1027,11 @@ static const std::vector<SChaosEffect>& GetTable()
         int count = 0;
         const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
         aTable.insert(aTable.end(), pExtra, pExtra + count);
-        const SChaosEffect* pSky = CChaosSky::GetAll(count);
-        aTable.insert(aTable.end(), pSky, pSky + count);
+        for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll})
+        {
+            const SChaosEffect* pMore = getAll(count);
+            aTable.insert(aTable.end(), pMore, pMore + count);
+        }
         return aTable;
     }();
     return aAll;
@@ -1192,8 +1192,35 @@ static void __fastcall CPed__Render_NightVision_Hook(CPed* This, SKIP_EDX)
 static void __fastcall CPed__Render_Hook(CPed* This, SKIP_EDX)
 { DrawBody(This, CEntity__Render_ptr[1]); }
 
+// The super punch sends the vehicles flying, in the moment when the hand touches them
+
+static uintptr_t FightHitCar_ptr;
+
+static void __fastcall CTaskSimpleFight__FightHitCar_Hook(
+    void* This, SKIP_EDX, CPed* pPed, CVehicle* pVehicle, CVector* pPosition, CVector* pNormal, int part, int piece)
+{
+    reinterpret_cast<void(__thiscall*)(void*, CPed*, CVehicle*, CVector*, CVector*, int, int)>(FightHitCar_ptr)(
+        This, pPed, pVehicle, pPosition, pNormal, part, piece);
+    if (!GetCheat(CHEAT_MEGA_PUNCH) || !pPed || pPed != GetPlayer() || !pVehicle || !pVehicle->m_matrix)
+    {
+        return;
+    }
+    CVector away = pVehicle->GetPosition() - pPed->GetPosition();
+    const float length = std::max(sqrtf(away.x * away.x + away.y * away.y), 0.1f);
+    CChaosActions::PushVehicle(pVehicle, CVector(away.x / length * 0.95f, away.y / length * 0.95f, 0.5f),
+        CVector(GetRandom(-0.09f, 0.09f), GetRandom(-0.09f, 0.09f), GetRandom(-0.06f, 0.06f)));
+
+    const CVector position = pPed->GetPosition();
+    TheCamera.CamShake(0.8f, position.x, position.y, position.z);
+    CSound::Play(SOUND_BOOM, 0.6f, 1.35f);
+}
+
 void CChaosEffects::Init()
 {
+    // CTaskSimpleFight::FightStrike -> FightHitCar
+    FightHitCar_ptr = injector::GetBranchDestination(0x624577).as_int();
+    patch::RedirectCall(0x624577, CTaskSimpleFight__FightHitCar_Hook);
+
     // CPed::Render -> CEntity::Render, with the night vision and without it
     CEntity__Render_ptr[0] = injector::GetBranchDestination(0x5E77FC).as_int();
     CEntity__Render_ptr[1] = injector::GetBranchDestination(0x5E780A).as_int();
@@ -1202,6 +1229,7 @@ void CChaosEffects::Init()
 
     CChaosExtra::Init();
     CChaosSky::Init();
+    CNextbot::Init();
 }
 
 void CChaosEffects::BeginFrame()
@@ -1510,6 +1538,7 @@ void CChaosEffects::DrawScreen()
     {
         CChaosSky::Draw();
         CChaosExtra::Draw();
+        CChaosCall::Draw();
     }
 
     if (nScreen == SCREEN_NORMAL || CCutsceneMgr::ms_running || FrontEndMenuManager.m_bMenuActive)

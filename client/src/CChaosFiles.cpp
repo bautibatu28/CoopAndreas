@@ -1,0 +1,327 @@
+#include "stdafx.h"
+#include "CChaosFiles.h"
+#include "CModLog.h"
+#include "CRadioProgram.h"
+#include "CUnicode.h"
+#include <atomic>
+#include <thread>
+
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#define STBI_NO_FAILURE_STRINGS
+#define STBI_NO_THREAD_LOCALS
+#include "images/stb_image.h"
+
+static constexpr const wchar_t* aNames[FILE_COUNT] = {
+    L"llamada-racca", L"llamada-gemidos", L"llamada-pizarra", L"llamada-ayudador", L"racca", L"punal"};
+static constexpr int PICTURE_SIZE = 512;
+static constexpr int PICTURE_LEVELS = 4;
+static constexpr size_t MAX_CLIP_SECONDS = 180;
+static constexpr long MAX_PICTURE_FILE = 20 * 1024 * 1024;
+
+struct SFile
+{
+    ClipPtr pClip;
+    std::vector<SSubtitle> aSubtitles;
+    std::vector<uint32_t> aPicture;  // BGRA
+    RwRaster* apRasters[PICTURE_LEVELS]{};
+};
+
+static SFile aFiles[FILE_COUNT];
+static std::atomic<bool> bStarted = false;
+static std::atomic<bool> bReady = false;
+
+static std::wstring GetFolder()
+{
+    wchar_t path[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, path, MAX_PATH - 1);
+    std::wstring folder = path;
+    size_t slash = folder.find_last_of(L"\\/");
+    return folder.substr(0, slash == std::wstring::npos ? 0 : slash + 1) + L"CoopAndreas\\caos\\";
+}
+
+static std::vector<uint8_t> ReadWholeFile(const std::wstring& path)
+{
+    std::vector<uint8_t> aData;
+    FILE* pFile = _wfopen(path.c_str(), L"rb");
+    if (!pFile)
+    {
+        return aData;
+    }
+    fseek(pFile, 0, SEEK_END);
+    const long size = ftell(pFile);
+    fseek(pFile, 0, SEEK_SET);
+    if (size > 0 && size <= MAX_PICTURE_FILE)
+    {
+        aData.resize(size);
+        aData.resize(fread(aData.data(), 1, size, pFile));
+    }
+    fclose(pFile);
+    return aData;
+}
+
+// the recordings are very different: some are almost silent, and others are cut by the loudness
+static float GetGain(const std::vector<int16_t>& samples)
+{
+    static constexpr size_t PIECE = 1024;
+    static constexpr float WANTED = 0.17f;
+    double sum = 0.0;
+    size_t count = 0;
+    float peak = 0.001f;
+    for (size_t i = 0; i + PIECE <= samples.size(); i += PIECE)
+    {
+        double energy = 0.0;
+        for (size_t j = i; j < i + PIECE; j++)
+        {
+            const float value = samples[j] / 32768.0f;
+            energy += value * value;
+            peak = std::max(peak, fabsf(value));
+        }
+        if (energy / PIECE > 0.0002)  // not the pauses
+        {
+            sum += energy;
+            count += PIECE;
+        }
+    }
+    const float loudness = count > 0 ? static_cast<float>(sqrt(sum / count)) : 1.0f;
+    return std::min(WANTED / loudness, 1.3f / peak);
+}
+
+static ClipPtr LoadClip(const std::wstring& path)
+{
+    SRadioTrack track;
+    track.path = path;
+    CRadioFile file;
+    if (!CRadioFile::Examine(track) || track.rate == 0 || !file.Open(track))
+    {
+        return nullptr;
+    }
+    auto pClip = std::make_shared<SClip>();
+    pClip->rate = track.rate;
+    const size_t maxCount = MAX_CLIP_SECONDS * track.rate;
+    std::vector<int16_t> buffer(4096 * 2);
+    while (pClip->samples.size() < maxCount)
+    {
+        const int count = file.Read(buffer.data(), 4096);
+        for (int i = 0; i < count; i++)
+        {
+            pClip->samples.push_back(static_cast<int16_t>((buffer[i * 2] + buffer[i * 2 + 1]) / 2));
+        }
+        if (count < 4096)
+        {
+            break;
+        }
+    }
+    if (pClip->samples.size() < 2)
+    {
+        return nullptr;
+    }
+    pClip->gain = GetGain(pClip->samples);
+    return pClip;
+}
+
+// each line: when it begins, when it ends, and the text
+static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path)
+{
+    std::vector<SSubtitle> aSubtitles;
+    const std::vector<uint8_t> aData = ReadWholeFile(path);
+    std::string text(aData.begin(), aData.end());
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0)
+    {
+        text.erase(0, 3);
+    }
+    std::stringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line) && aSubtitles.size() < 200)
+    {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+        {
+            line.pop_back();
+        }
+        char* pEnd = nullptr;
+        SSubtitle subtitle;
+        subtitle.begin = strtof(line.c_str(), &pEnd);
+        const char* pSecond = pEnd;
+        subtitle.end = strtof(pSecond, &pEnd);
+        if (pEnd == pSecond || subtitle.end <= subtitle.begin)
+        {
+            continue;
+        }
+        std::string words = pEnd;
+        words.erase(0, words.find_first_not_of(" \t"));
+        subtitle.text = CUnicode::ConvertUtf8ToUtf16(words.substr(0, 200));
+        if (!subtitle.text.empty())
+        {
+            aSubtitles.push_back(subtitle);
+        }
+    }
+    return aSubtitles;
+}
+
+// the middle of it, as a square
+static std::vector<uint32_t> LoadPicture(const std::wstring& path)
+{
+    std::vector<uint32_t> aPicture;
+    const std::vector<uint8_t> aData = ReadWholeFile(path);
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    if (aData.empty() || !stbi_info_from_memory(aData.data(), static_cast<int>(aData.size()), &width, &height, &channels) ||
+        width < 8 || height < 8 || width > 8192 || height > 8192)
+    {
+        return aPicture;
+    }
+    stbi_uc* pPixels = stbi_load_from_memory(aData.data(), static_cast<int>(aData.size()), &width, &height, &channels, 3);
+    if (!pPixels)
+    {
+        return aPicture;
+    }
+    const int size = std::min(width, height);
+    const int left = (width - size) / 2;
+    const int top = (height - size) / 2;
+    const float step = static_cast<float>(size) / PICTURE_SIZE;
+    const int samples = std::clamp(static_cast<int>(ceilf(step)), 1, 6);
+    aPicture.resize(PICTURE_SIZE * PICTURE_SIZE);
+    for (int y = 0; y < PICTURE_SIZE; y++)
+    {
+        for (int x = 0; x < PICTURE_SIZE; x++)
+        {
+            int aSum[3]{};
+            for (int i = 0; i < samples * samples; i++)
+            {
+                const int fromX = left + std::min(static_cast<int>((x + (i % samples + 0.5f) / samples) * step), size - 1);
+                const int fromY = top + std::min(static_cast<int>((y + (i / samples + 0.5f) / samples) * step), size - 1);
+                const stbi_uc* pPixel = pPixels + (static_cast<size_t>(fromY) * width + fromX) * 3;
+                for (int c = 0; c < 3; c++)
+                {
+                    aSum[c] += pPixel[c];
+                }
+            }
+            const int count = samples * samples;
+            aPicture[static_cast<size_t>(y) * PICTURE_SIZE + x] =
+                0xFF000000u | (aSum[0] / count) << 16 | (aSum[1] / count) << 8 | (aSum[2] / count);
+        }
+    }
+    stbi_image_free(pPixels);
+    return aPicture;
+}
+
+void CChaosFiles::LoadAll()
+{
+    const std::wstring folder = GetFolder();
+    for (int i = 0; i < FILE_COUNT; i++)
+    {
+        const std::wstring path = folder + aNames[i];
+        for (const wchar_t* extension : {L".mp3", L".wav", L".ogg"})
+        {
+            if (!aFiles[i].pClip)
+            {
+                aFiles[i].pClip = LoadClip(path + extension);
+            }
+        }
+        if (i < FILE_NEXTBOT_RACCA)
+        {
+            aFiles[i].aSubtitles = LoadSubtitles(path + L".txt");
+            continue;
+        }
+        for (const wchar_t* extension : {L".jpg", L".png", L".jpeg"})
+        {
+            if (aFiles[i].aPicture.empty())
+            {
+                aFiles[i].aPicture = LoadPicture(path + extension);
+            }
+        }
+    }
+    bReady = true;
+}
+
+void CChaosFiles::Load()
+{
+    if (!bStarted.exchange(true))
+    {
+        std::thread(LoadAll).detach();
+    }
+}
+
+bool CChaosFiles::IsReady()
+{
+    static bool bTold = false;
+    if (bReady && !bTold)
+    {
+        bTold = true;
+        int sounds = 0;
+        int pictures = 0;
+        for (const SFile& file : aFiles)
+        {
+            sounds += file.pClip != nullptr;
+            pictures += !file.aPicture.empty();
+        }
+        CModLog::Write("Archivos del caos: %d de %d audios y %d de 2 fotos", sounds, FILE_COUNT, pictures);
+    }
+    return bReady;
+}
+
+ClipPtr CChaosFiles::GetClip(eChaosFile file)
+{ return IsReady() ? aFiles[file].pClip : nullptr; }
+
+const std::vector<SSubtitle>& CChaosFiles::GetSubtitles(eChaosFile file)
+{
+    static const std::vector<SSubtitle> aNone;
+    return IsReady() ? aFiles[file].aSubtitles : aNone;
+}
+
+static RwRaster* CreatePicture(const std::vector<uint32_t>& aPicture, int level)
+{
+    const int size = PICTURE_SIZE >> level;
+    const int step = 1 << level;
+    RwRaster* pRaster = RwRasterCreate(size, size, 32, rwRASTERTYPETEXTURE | rwRASTERFORMAT8888);
+    RwUInt8* pData = pRaster ? RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE) : nullptr;
+    if (!pData)
+    {
+        if (pRaster)
+        {
+            RwRasterDestroy(pRaster);
+        }
+        return nullptr;
+    }
+    for (int y = 0; y < size; y++)
+    {
+        uint32_t* pRow = reinterpret_cast<uint32_t*>(pData + static_cast<size_t>(y) * pRaster->stride);
+        for (int x = 0; x < size; x++)
+        {
+            uint32_t aSum[3]{};
+            for (int i = 0; i < step * step; i++)
+            {
+                const uint32_t color = aPicture[static_cast<size_t>(y * step + i / step) * PICTURE_SIZE + x * step + i % step];
+                aSum[0] += color >> 16 & 0xFF;
+                aSum[1] += color >> 8 & 0xFF;
+                aSum[2] += color & 0xFF;
+            }
+            const uint32_t count = step * step;
+            pRow[x] = 0xFF000000u | aSum[0] / count << 16 | aSum[1] / count << 8 | aSum[2] / count;
+        }
+    }
+    RwRasterUnlock(pRaster);
+    return pRaster;
+}
+
+RwRaster* CChaosFiles::GetPicture(eChaosFile file, float distance)
+{
+    if (!IsReady() || aFiles[file].aPicture.empty())
+    {
+        return nullptr;
+    }
+    int level = 0;
+    while (level + 1 < PICTURE_LEVELS && distance > 9.0f)
+    {
+        distance *= 0.5f;
+        level++;
+    }
+    RwRaster*& pRaster = aFiles[file].apRasters[level];
+    if (!pRaster)
+    {
+        pRaster = CreatePicture(aFiles[file].aPicture, level);
+    }
+    return pRaster;
+}

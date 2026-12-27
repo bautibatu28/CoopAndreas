@@ -32,3 +32,17 @@ PACKET_HANDLER(ePacketType::CHAOS_VOTE, Packets::Chaos::ChaosVote* pChaosVote, C
     pChaosVote->senderPlayerid = pNetworkPlayer->m_playerId;
     GetPacketFactory().SendToAll(*pChaosVote, pNetworkPlayer);
 }
+
+PACKET_HANDLER(ePacketType::CHAOS_ACTION, Packets::Chaos::ChaosAction* pChaosAction, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosAction->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosAction, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_NEXTBOT, Packets::Chaos::ChaosNextbot* pChaosNextbot, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost)
+    {
+        GetPacketFactory().SendToAll(*pChaosNextbot, pNetworkPlayer);
+    }
+}

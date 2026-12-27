@@ -95,6 +95,8 @@ enum class ePacketType : uint16_t
     TEAM_DANCE_MOVE,
     TEAM_RACE,
     TEAM_ACTION,
+    CHAOS_ACTION,
+    CHAOS_NEXTBOT,
     PACKET_ID_MAX
 };
 
@@ -122,7 +124,7 @@ extern inline const char* ePacketType_ToString(ePacketType packetType)
         "RADIO_STATION_STATE", "RADIO_VEHICLE_STATION", "PLAYER_EMOTE",
         "PLAYER_SKIN", "PLAYER_INTERACTION", "WORLD_LOOK", "CHAOS_STATE", "CHAOS_MODE_STATE",
         "CHAOS_VOTE", "OWN_RADIO_CLOCK", "OWN_RADIO_FILE", "TEAM_SCENE", "TEAM_RIDE", "TEAM_DANCE",
-        "TEAM_DANCE_SCORE", "TEAM_DANCE_MOVE", "TEAM_RACE", "TEAM_ACTION"};
+        "TEAM_DANCE_SCORE", "TEAM_DANCE_MOVE", "TEAM_RACE", "TEAM_ACTION", "CHAOS_ACTION", "CHAOS_NEXTBOT"};
     
     return array[(int)packetType];
 }

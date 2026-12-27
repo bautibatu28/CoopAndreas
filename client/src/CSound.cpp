@@ -155,23 +155,18 @@ static void UpdateMasterVolume()
     fMasterVolume = std::clamp(game, 0.0f, 1.0f) * CSound::GetVolume() / 100.0f;
 }
 
-void CSound::Play(eSound sound, float volume, float pitch)
+bool CSound::Start()
 {
-    if (isFinishing || !IsGameInFront())
+    if (isFinishing)
     {
-        return;
-    }
-    UpdateMasterVolume();
-    if (fMasterVolume <= 0.0f)
-    {
-        return;
+        return false;
     }
     if (!isStarted)
     {
         hEvent = CreateEventA(nullptr, FALSE, FALSE, nullptr);
         if (!hEvent)
         {
-            return;
+            return false;
         }
         isStarted = true;
         std::thread(Run).detach();
@@ -180,11 +175,64 @@ void CSound::Play(eSound sound, float volume, float pitch)
     {
         CModLog::Note("sonidos: no se pudo abrir la salida de audio");
     }
+    return true;
+}
+
+void CSound::Play(eSound sound, float volume, float pitch)
+{
+    if (!IsGameInFront())
+    {
+        return;
+    }
+    UpdateMasterVolume();
+    if (fMasterVolume <= 0.0f || !Start())
+    {
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(mixerMutex);
         mixer.Play(sound, volume, pitch);
     }
     SetEvent(hEvent);
+}
+
+int CSound::PlayClip(const ClipPtr& pClip, float volume, bool isLooping, float startAt)
+{
+    UpdateMasterVolume();
+    if (!pClip || !Start())
+    {
+        return 0;
+    }
+    int handle = 0;
+    {
+        std::lock_guard<std::mutex> lock(mixerMutex);
+        handle = mixer.PlayClip(pClip, IsGameInFront() ? volume : 0.0f, isLooping, startAt);
+    }
+    SetEvent(hEvent);
+    return handle;
+}
+
+void CSound::SetClipVolume(int handle, float left, float right)
+{
+    UpdateMasterVolume();
+    const float level = IsGameInFront() ? 1.0f : 0.0f;
+    std::lock_guard<std::mutex> lock(mixerMutex);
+    mixer.SetClipVolume(handle, left * level, right * level);
+}
+
+void CSound::StopClip(int handle)
+{
+    std::lock_guard<std::mutex> lock(mixerMutex);
+    mixer.StopClip(handle);
+}
+
+float CSound::GetClipTime(int handle)
+{
+    // what is already in the buffers of the sound card hasn't been heard yet
+    static constexpr float LATENCY = static_cast<float>(BUFFER_COUNT * BUFFER_FRAMES) / CSoundSynth::RATE;
+    std::lock_guard<std::mutex> lock(mixerMutex);
+    const float time = mixer.GetClipTime(handle);
+    return time < 0.0f ? time : std::max(time - LATENCY, 0.0f);
 }
 
 void CSound::Stop(eSound sound)

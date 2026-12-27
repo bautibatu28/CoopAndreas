@@ -51,6 +51,7 @@ public:
     static void OnExplosionWarning();
     static void OnExplosion();
 
+    static void Announce(const std::wstring& text);
     static bool IsBusy();  // there is still something to show
     static void Draw(const SView& view);
     // a sentence of one of the effects

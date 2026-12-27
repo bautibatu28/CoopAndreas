@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosHud.h"
+#include "CRainbowHud.h"
 #include "CSound.h"
 #include "UI/CBigFont.h"
 #include "UI/CShapes.h"
@@ -129,6 +130,8 @@ static float GetHue(const SChaosEffect& effect)
             return 0.18f;
         case CHAOS_GROUP_SKY:
             return 0.68f;
+        case CHAOS_GROUP_CALL:
+            return 0.37f;
         default:
             return effect.id * 0.381966f - floorf(effect.id * 0.381966f);  // all of them different
     }
@@ -136,6 +139,10 @@ static float GetHue(const SChaosEffect& effect)
 
 static eMood GetMood(const SChaosEffect& effect)
 {
+    if (effect.group == CHAOS_GROUP_CALL)
+    {
+        return MOOD_FUNNY;  // nobody has to know who is calling
+    }
     static constexpr int aGood[] = {2, 10, 12, 13, 33, 34, 35, 37, 38, 42, 43, 46, 56, 103, 105, 123, 128, 142};
     static constexpr int aBad[] = {5, 18, 19, 22, 23, 47, 70, 104, 109, 111, 112, 113, 118, 122, 131, 137};
     if (effect.isDeadly || std::find(std::begin(aBad), std::end(aBad), effect.id) != std::end(aBad))
@@ -145,7 +152,7 @@ static eMood GetMood(const SChaosEffect& effect)
     return std::find(std::begin(aGood), std::end(aGood), effect.id) != std::end(aGood) ? MOOD_GOOD : MOOD_FUNNY;
 }
 
-static void Announce(const std::wstring& text, ePalette palette, float hold, bool isWarning = false)
+static void AddAnnouncement(const std::wstring& text, ePalette palette, float hold, bool isWarning = false)
 {
     SAnnouncement announcement;
     announcement.text = text;
@@ -199,14 +206,14 @@ void CChaosHud::OnMode(bool isEnabled)
     aAnnouncements.clear();
     if (isEnabled)
     {
-        Announce(L"\u00A1MODO CAOS!", PALETTE_RAINBOW, 2.8f);
+        AddAnnouncement(L"\u00A1MODO CAOS!", PALETTE_RAINBOW, 2.8f);
         CSound::Play(SOUND_START);
         AddParticles(60, 1.2f);
         Glow(0.0f, 0.5f);
     }
     else
     {
-        Announce(L"Se termin\u00F3 el caos", PALETTE_FRESH, 2.0f);
+        AddAnnouncement(L"Se termin\u00F3 el caos", PALETTE_FRESH, 2.0f);
         CSound::Play(SOUND_STOP);
     }
 }
@@ -215,7 +222,7 @@ void CChaosHud::OnStart(const SChaosEffect& effect)
 {
     const float now = GetTime();
     const eMood mood = GetMood(effect);
-    Announce(effect.name, mood == MOOD_BAD ? PALETTE_FIRE : mood == MOOD_GOOD ? PALETTE_FRESH : PALETTE_RAINBOW, 2.3f);
+    AddAnnouncement(effect.name, mood == MOOD_BAD ? PALETTE_FIRE : mood == MOOD_GOOD ? PALETTE_FRESH : PALETTE_RAINBOW, 2.3f);
     Glow(GetHue(effect), 0.42f);
     AddParticles(26, 1.0f);
     Shake(mood == MOOD_BAD ? 0.45f : 0.25f);
@@ -236,7 +243,7 @@ void CChaosHud::OnStart(const SChaosEffect& effect)
 
 void CChaosHud::OnEnd(const SChaosEffect& effect)
 {
-    if (effect.durationMs != 0 && GetTime() - fLastSoundAt > 0.4f)
+    if (effect.durationMs != 0 && effect.group != CHAOS_GROUP_CALL && GetTime() - fLastSoundAt > 0.4f)
     {
         CSound::Play(SOUND_END, 0.8f);
     }
@@ -245,7 +252,7 @@ void CChaosHud::OnEnd(const SChaosEffect& effect)
 void CChaosHud::OnExplosionWarning()
 {
     aAnnouncements.clear();
-    Announce(L"\u00A1EXPLOSI\u00D3N DE CAOS!", PALETTE_FIRE, 30.0f, true);
+    AddAnnouncement(L"\u00A1EXPLOSI\u00D3N DE CAOS!", PALETTE_FIRE, 30.0f, true);
     CSound::Play(SOUND_ALARM);
     fLastSoundAt = GetTime();
 }
@@ -257,6 +264,7 @@ void CChaosHud::OnExplosion()
     nPops = 0;
     CSound::Stop(SOUND_ALARM);
     CSound::Play(SOUND_BOOM);
+    CRainbowHud::Show(30000);
     AddParticles(90, 1.7f);
     Shake(1.6f);
 }
@@ -794,6 +802,14 @@ void CChaosHud::Reset()
     bVoteShown = false;
     fVoteAt = -100.0f;
     CSound::Stop(SOUND_ALARM);
+    CRainbowHud::Reset();
+}
+
+void CChaosHud::Announce(const std::wstring& text)
+{
+    aAnnouncements.clear();
+    AddAnnouncement(text, PALETTE_FIRE, 2.0f);
+    AddParticles(40, 1.3f);
 }
 
 bool CChaosHud::IsBusy()

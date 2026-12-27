@@ -1,7 +1,11 @@
 #include "stdafx.h"
 #include "CChaosMode.h"
+#include "CChaosActions.h"
+#include "CChaosCall.h"
+#include "CChaosFiles.h"
 #include "CChaosHud.h"
 #include "CModLog.h"
+#include "CRainbowHud.h"
 #include "CScriptGuard.h"
 #include "CServerTime.h"
 #include "CSound.h"
@@ -219,6 +223,13 @@ bool CChaosMode::StartVote()
         size_t index = rand() % aIds.size();
         ms_state.options[i] = aIds[index];
         aIds.erase(aIds.begin() + index);
+        if (CChaosEffects::Find(ms_state.options[i])->group == CHAOS_GROUP_CALL)
+        {
+            // all of them have the same name
+            aIds.erase(std::remove_if(aIds.begin(), aIds.end(),
+                           [](int id) { return CChaosEffects::Find(id)->group == CHAOS_GROUP_CALL; }),
+                aIds.end());
+        }
     }
     ms_votes.clear();
     CountVotes();
@@ -241,7 +252,11 @@ bool CChaosMode::StartRandom()
             return false;
         }
     }
-    Start(aIds[rand() % aIds.size()]);
+    // the calls and the pictures which chase the players are what everybody waits for
+    std::vector<int> aSpecial;
+    std::copy_if(aIds.begin(), aIds.end(), std::back_inserter(aSpecial), [](int id) { return id >= 144 && id <= 149; });
+    const std::vector<int>& aChosen = !aSpecial.empty() && rand() % 6 == 0 ? aSpecial : aIds;
+    Start(aChosen[rand() % aChosen.size()]);
     ms_nUntilExplosion--;
     ms_state.nextVoteAt = g_serverTime + ms_state.intervalMs;
     ms_bChanged = true;
@@ -349,7 +364,8 @@ void CChaosMode::StartExplosion()
 void CChaosMode::ProcessExplosion()
 {
     // they cover the whole screen, take the players away, or are a game which needs all the attention
-    static constexpr int aLonely[] = {6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, CChaosEffects::EFFECT_THREE_AT_ONCE};
+    static constexpr int aLonely[] = {
+        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 144, 145, 146, 147, CChaosEffects::EFFECT_THREE_AT_ONCE};
     static constexpr uint32_t LONG_MS = 12000;
     static constexpr int MAX_SHORT = 2;
     static constexpr int MAX_DEADLY = 2;
@@ -630,6 +646,11 @@ bool CChaosMode::HandleChatMessage(const std::wstring& text)
 bool CChaosMode::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     bool isRepeat = (lParam & (1 << 30)) != 0;
+    if (message == WM_KEYDOWN && !isRepeat && CNetwork::m_bAuthenticated && !CChat::m_bInputActive &&
+        !FrontEndMenuManager.m_bMenuActive && CChaosCall::HandleKey(static_cast<char>(wParam)))
+    {
+        return true;
+    }
     if (message == WM_KEYDOWN && !isRepeat && wParam >= '1' && wParam < '1' + OPTION_COUNT && CNetwork::m_bAuthenticated &&
         ms_state.enabled && ms_state.voting && !CChat::m_bInputActive && !FrontEndMenuManager.m_bMenuActive)
     {
@@ -700,6 +721,7 @@ void CChaosMode::Reset()
     ms_aHistory.clear();
     ms_bVoteMode = false;
     ms_nUntilExplosion = 5 + rand() % 5;
+    CChaosFiles::Load();
 }
 
 void CChaosMode::Stop()
@@ -726,6 +748,8 @@ void CChaosMode::Process()
     }
     ProcessEffects();
     CChaosEffects::EndFrame();
+    CRainbowHud::Process();
+    CChaosActions::Process();
 
     if (ms_state.enabled != ms_bWasEnabled)
     {
@@ -762,6 +786,10 @@ void CChaosMode::Draw()
         {
             view.untilExplosion = lifetime - elapsed;
             continue;
+        }
+        if (CChaosEffects::Find(run.id)->group == CHAOS_GROUP_CALL)
+        {
+            continue;  // the phone is on the screen, and what comes later is a surprise
         }
         CChaosHud::SCard card;
         card.effect = run.id;
