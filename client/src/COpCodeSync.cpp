@@ -36,6 +36,7 @@
 #include "COpCodeSync.h"
 #include <Commands/CCustomCommandMgr.h>
 #include "CEntryExitMarkerSync.h"
+#include "CShopGuard.h"
 #include "CRadarSync.h"
 #include "COnscreenTimerSync.h"
 #include <CTaskSequenceSync.h>
@@ -266,6 +267,7 @@ static uint32_t lastOpCodeProcessed;
 static CRunningScript* lastProcessedScript;
 
 static uint8_t currentStringIdx = 0;
+static char lastText[32];
 
 static uint16_t argCount = 0;
 void __fastcall CRunningScript__CollectParameters_Hook_SwitchParametersContext(
@@ -1002,6 +1004,13 @@ void COpCodeSync::HandlePacket(const uint8_t* buffer, int bufferSize)
         current += textLengthBuffer[i];
     }
 
+    // the seller of a shop is the same one for everybody
+    if (CTaskSequenceSync::IsOpCodeTaskSynced((eScriptCommands)header.opcode) && scriptParamCount > 0 &&
+        scriptParamsBuffer[0].entityType == eSyncedParamType::PED && CShopGuard::IsAttending(CPools::GetPed(scriptParamsBuffer[0].value)))
+    {
+        return;
+    }
+
     static CRunningScript script;
     memset(&script, 0, sizeof(CRunningScript));
     script.Init();
@@ -1092,8 +1101,9 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
 
     CAutoCoop::BeforeCommand(pScript);
     CTeamPlay::BeforeCommand(pScript);
-    bool isSkipped;
-    unsigned char result = CScriptGuard::Run(pScript, handler, opcode, isSkipped);
+    CShopGuard::BeforeCommand(pScript);
+    bool isSkipped = CShopGuard::HandleCommand(pScript, opcode);
+    unsigned char result = isSkipped ? 0 : CScriptGuard::Run(pScript, handler, opcode, isSkipped);
     if (isSkipped)
     {
         memset(textParamBuffer, 0, sizeof textParamBuffer);
@@ -1105,6 +1115,7 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
 
     CAutoCoop::AfterCommand(pScript, opcode);
     CTeamPlay::AfterCommand(pScript, opcode);
+    CShopGuard::AfterCommand(pScript, opcode, lastText);
     BuildAndSendOpcode();
     return result;
 }
@@ -1179,6 +1190,12 @@ static char* textPointer;
 static uint8_t textLength;
 void CollectTextParameters()
 {
+    if (textPointer)
+    {
+        strncpy(lastText, textPointer, std::min<size_t>(textLength, sizeof(lastText) - 1));
+        lastText[std::min<size_t>(textLength, sizeof(lastText) - 1)] = '\0';
+    }
+
     if (textPointer && lastProcessedScript && textParamCount < NUM_SYNCED_PARAMS &&
         (COpCodeSync::IsOpcodeSyncable(lastOpCodeProcessed) ||
             CTaskSequenceSync::IsNeededToCollectParametes((eScriptCommands)lastOpCodeProcessed)))

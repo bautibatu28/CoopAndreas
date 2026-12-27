@@ -2,6 +2,7 @@
 #include "CTaskSequenceSync.h"
 #include <game_sa/CTaskSequences.h>
 #include <COpCodeSync.h>
+#include <CShopGuard.h>
 
 // TODO: SET_SEQUENCE_TO_REPEAT
 // TODO: PERFORM_TASK_SEQUENCE in a sequence
@@ -291,6 +292,9 @@ void CTaskSequenceSync::HandlePacket(void* pData, int size)
         if (ped == nullptr)
             return;
     }
+
+    if (CShopGuard::IsAttending(ped))
+        return;
 
     // only now: it was never closed when the pedestrian didn't exist, and there are only 64 of them
     int sequenceId = -1;

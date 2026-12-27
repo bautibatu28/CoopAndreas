@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include <CNetworkCheckpoint.h>
 #include <CEntryExitMarkerSync.h>
+#include <CAreaSync.h>
 #include <COpCodeSync.h>
 #include <CTaskSequenceSync.h>
 #include <CRadarSync.h>
@@ -135,9 +136,7 @@ PACKET_HANDLER(ePacketType::TELEPORT_PLAYER_SCRIPTED, Packets::Scripts::Teleport
 			Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(CPools::GetPedRef(pPlayerPed), pos.x, pos.y, pos.z);
 		}
 
-		pPlayerPed->m_nAreaCode = pTeleportPlayerScripted->areaId;
-		pPlayerPed->m_pEnex = nullptr;
-		Command<Commands::SET_AREA_VISIBLE>(static_cast<int>(pTeleportPlayerScripted->areaId));
+		CAreaSync::Enter(pPlayerPed, *pTeleportPlayerScripted);
 		Command<Commands::REQUEST_COLLISION>(pos.x, pos.y);
 		Command<Commands::LOAD_SCENE>(pos.x, pos.y, pos.z);
 	}

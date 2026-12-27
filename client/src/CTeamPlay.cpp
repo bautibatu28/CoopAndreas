@@ -5,6 +5,7 @@
 #include "CTeamRace.h"
 #include "CTeamRide.h"
 #include "CTeamUtil.h"
+#include "CAreaSync.h"
 #include "CAutoCoop.h"
 #include "CEmoteSync.h"
 #include "CModLog.h"
@@ -69,7 +70,8 @@ void CTeamPlay::BringEverybody(float minDistance)
     std::vector<CNetworkPlayer*> aPlayers;
     for (CNetworkPlayer* pNetworkPlayer : GetUsablePlayers())
     {
-        if ((pNetworkPlayer->m_pPed->GetPosition() - position).Magnitude() > minDistance)
+        if ((pNetworkPlayer->m_pPed->GetPosition() - position).Magnitude() > minDistance ||
+            pNetworkPlayer->m_pPed->m_nAreaCode != pHost->m_nAreaCode)
         {
             aPlayers.push_back(pNetworkPlayer);
         }
@@ -96,6 +98,7 @@ void CTeamPlay::BringEverybody(float minDistance)
         packet.heading = pHost->m_fCurrentRotation;
         packet.bSetArea = true;
         packet.areaId = pHost->m_nAreaCode;
+        CAreaSync::WriteDoor(packet);
         GetPacketFactory().Send(packet);
     }
 }
@@ -166,7 +169,7 @@ void CTeamPlay::BeforeCommand(CRunningScript* pScript)
 }
 
 // The answer of a command goes together with the ones of the other commands of the same IF, so it is calculated again
-static void ChangeAnswer(CRunningScript* pScript, bool isTrue, bool condition, uint16_t logicalOp)
+void CTeamPlay::ChangeAnswer(CRunningScript* pScript, bool isTrue, bool condition, uint16_t logicalOp)
 {
     bool answer = isTrue != pScript->m_bNotFlag;
     if (logicalOp >= 1 && logicalOp <= 8)

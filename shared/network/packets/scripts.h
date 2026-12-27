@@ -197,6 +197,11 @@ public:
     bool bSetArea = false;
     uint8_t areaId = 0;
 
+    // the door through which the host has got into the interior, to be able to go out and to have the same light
+    bool bHasDoor = false;
+    float doorX = 0.0f;
+    float doorY = 0.0f;
+
 private:
     template <typename Stream>
     bool Serialize(Stream& stream)
@@ -208,6 +213,12 @@ private:
         if (bSetArea)
         {
             serialize_bits(stream, areaId, 8);
+            serialize_bool(stream, bHasDoor);
+            if (bHasDoor)
+            {
+                serialize_float(stream, doorX);
+                serialize_float(stream, doorY);
+            }
         }
         return true;
     }

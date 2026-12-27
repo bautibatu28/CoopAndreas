@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CRadioSync.h"
 #include "COwnRadio.h"
+#include "CModLog.h"
 #include "CServerTime.h"
 
 using namespace RadioEngine;
@@ -19,10 +20,15 @@ static constexpr uint32_t TRACK_CHANGE_GRACE_MS = 10000;
 static constexpr uint32_t WRONG_TRACK_GRACE_MS = 1500;
 
 // Seeking makes a pause of about a second, so it isn't worth doing for a smaller difference
-static constexpr int32_t MAX_DRIFT_MS = 400;
-static constexpr int32_t MAX_DRIFT_AFTER_RETRIES_MS = 1500;
+static constexpr int32_t MAX_DRIFT_MS = 280;
+
+static constexpr uint32_t SAMPLE_INTERVAL_MS = 150;
+static constexpr int32_t MAX_DISAGREEMENT_MS = 150;
 static constexpr int MAX_PRECISE_RESYNCS = 2;
-static constexpr uint32_t RESYNC_COOLDOWN_MS = 8000;
+
+// The start of a track takes a different time on each computer, so the first attempts may miss. It never gives up, it only tries
+// more and more seldom
+static constexpr uint32_t RESYNC_COOLDOWNS_MS[] = {8000, 8000, 25000, 60000, 120000};
 
 // the leader's own game was frozen (alt-tab, pause), don't try to catch up
 static constexpr int32_t MAX_LEADER_CATCH_UP_MS = 20000;
@@ -58,6 +64,7 @@ void CRadioSync::Reset()
     ms_segment = SSegment();
     ms_nListeningTo = 0;
     ms_nPendingStation = 0;
+    ms_nPlayingSince = 0;  // the clock of another server
     ms_bMismatch = false;
     ms_bCalibrate = false;
     CRadioVehicleSync::Reset();
@@ -104,6 +111,10 @@ void CRadioSync::HandlePacket(const Packets::Radio::RadioStationState& packet)
             station.valid = false;
             return;
         }
+        if (station.valid && station.timeline.trackIds[0] != packet.timeline.trackIds[0])
+        {
+            station.previous = station.timeline;
+        }
         station.valid = true;
         station.timeline = packet.timeline;
         return;
@@ -123,8 +134,35 @@ void CRadioSync::HandlePacket(const Packets::Radio::RadioStationState& packet)
     }
 }
 
-void CRadioSync::FillFromTimeline(SSettings& settings, const Timeline& timeline)
+// Who tunes in while the others still hear the end of the previous track has to begin with it. Otherwise he starts the next one
+// some seconds before everybody
+Timeline CRadioSync::GetAudibleTimeline(const SStation& station)
 {
+    static constexpr int32_t MIN_REST_MS = 700;
+    static constexpr int32_t MAX_REST_MS = 15000;
+
+    const Timeline& next = station.timeline;
+    const Timeline& previous = station.previous;
+    const int32_t rest = TimeDiff(next.startedAt, g_serverTime + ms_nStartLatency);
+    if (previous.count < 2 || previous.trackIds[1] != next.trackIds[0] || rest < MIN_REST_MS || rest > MAX_REST_MS)
+    {
+        return next;
+    }
+
+    Timeline timeline = previous;
+    timeline.count = std::min(next.count + 1, RadioShared::QUEUE_SIZE);
+    for (int i = 1; i < timeline.count; i++)
+    {
+        timeline.trackIds[i] = next.trackIds[i - 1];
+        timeline.trackTypes[i] = next.trackTypes[i - 1];
+        timeline.trackIndices[i] = next.trackIndices[i - 1];
+    }
+    return timeline;
+}
+
+void CRadioSync::FillFromTimeline(SSettings& settings, const SStation& station)
+{
+    const Timeline timeline = GetAudibleTimeline(station);
     for (int i = 0; i < RadioEngine::QUEUE_SIZE; i++)
     {
         const bool used = i < timeline.count;
@@ -189,7 +227,7 @@ void CRadioSync::StartRadio(SManager& manager, int station, int8_t bassSetting, 
     else if (CNetwork::m_bAuthenticated && RadioShared::IsSyncedStation(station) && IsFollowing(ms_aStations[station]))
     {
         // somebody is already listening to it, join them
-        FillFromTimeline(requested, ms_aStations[station].timeline);
+        FillFromTimeline(requested, ms_aStations[station]);
         ms_nPendingStation = station;
     }
     else if (manager.states[station].timeInMs < 0 || !ContinueStation(station, skipTrack))
@@ -210,6 +248,9 @@ void CRadioSync::StartRadio(SManager& manager, int station, int8_t bassSetting, 
     manager.startRequested = true;
 }
 
+uint32_t CRadioSync::GetResyncCooldown()
+{ return RESYNC_COOLDOWNS_MS[std::min<int>(ms_segment.resyncs, static_cast<int>(std::size(RESYNC_COOLDOWNS_MS)) - 1)]; }
+
 void CRadioSync::Resync(SManager& manager)
 {
     const SStation& station = ms_aStations[manager.active.station];
@@ -217,7 +258,7 @@ void CRadioSync::Resync(SManager& manager)
     manager.requested.station = manager.active.station;
     manager.requested.bassSetting = manager.active.bassSetting;
     manager.requested.bassGain = manager.active.bassGain;
-    FillFromTimeline(manager.requested, station.timeline);
+    FillFromTimeline(manager.requested, station);
     ms_nPendingStation = manager.active.station;
 
     manager.mode = MODE_STOPPING;
@@ -249,11 +290,37 @@ void CRadioSync::BeginSegment(const SSettings& active, bool justStarted)
             position = estimated;
         }
     }
+    int32_t precise;
+    if (ms_nPreciseTrust > 0 && GetPlayingTrackId() == ms_segment.trackId && GetAudiblePosition(precise))
+    {
+        position = precise;
+    }
     ms_segment.startedAt = g_serverTime - position;
+}
+
+void CRadioSync::AddSample(uint32_t startedAt)
+{
+    if (ms_segment.sampleCount == 0)
+    {
+        ms_segment.sampleBase = startedAt;
+    }
+    ms_segment.samples[ms_segment.sampleCount % 3] = TimeDiff(startedAt, ms_segment.sampleBase);
+    ms_segment.sampleCount++;
+    ms_segment.sampledAt = g_serverTime;
 }
 
 void CRadioSync::Measure()
 {
+    const bool isSegment = GetPlayingTrackId() == ms_segment.trackId;
+    int32_t precise = 0;
+    const bool hasPrecise = isSegment && GetAudiblePosition(precise);
+    if (hasPrecise && ms_nPreciseTrust > 0 &&
+        (ms_segment.sampleCount == 0 || g_serverTime - ms_segment.sampledAt >= SAMPLE_INTERVAL_MS))
+    {
+        AddSample(g_serverTime - precise);
+    }
+
+    // the game reads its own position once a second
     SPlayback playback;
     if (!GetPlayback(playback) || playback.stamp == ms_nLastStamp)
     {
@@ -271,18 +338,27 @@ void CRadioSync::Measure()
     ms_nLastProgressAt = g_serverTime;
 
     if (playback.positionMs < std::max(MIN_RELIABLE_POSITION_MS, playback.bufferMs) || playback.ageMs > 1000 ||
-        g_serverTime - ms_nPlayingSince < MIN_RELIABLE_PLAY_TIME_MS || GetPlayingTrackId() != ms_segment.trackId)
+        g_serverTime - ms_nPlayingSince < MIN_RELIABLE_PLAY_TIME_MS || !isSegment)
     {
         return;
     }
 
-    const uint32_t startedAt = g_serverTime - (playback.positionMs + playback.ageMs);
-    if (ms_segment.sampleCount == 0)
+    const int32_t position = playback.positionMs + playback.ageMs;
+    if (hasPrecise)
     {
-        ms_segment.sampleBase = startedAt;
+        const bool agrees = std::abs(precise - position) < MAX_DISAGREEMENT_MS;
+        const bool wasTrusted = ms_nPreciseTrust > 0;
+        ms_nPreciseTrust = std::clamp(ms_nPreciseTrust + (agrees ? 1 : -2), -5, 10);
+        if (wasTrusted && ms_nPreciseTrust <= 0)
+        {
+            CModLog::Write("Radio: la posicion fina no coincide con la del juego (%d ms), uso la de antes", precise - position);
+            ms_segment.sampleCount = 0;
+        }
     }
-    ms_segment.samples[ms_segment.sampleCount % 3] = TimeDiff(startedAt, ms_segment.sampleBase);
-    ms_segment.sampleCount++;
+    if (ms_nPreciseTrust <= 0)
+    {
+        AddSample(g_serverTime - position);
+    }
 }
 
 bool CRadioSync::GetMeasuredStart(uint32_t& startedAt)
@@ -296,6 +372,24 @@ bool CRadioSync::GetMeasuredStart(uint32_t& startedAt)
     const int32_t median = std::max(std::min(a, b), std::min(std::max(a, b), c));
     startedAt = ms_segment.sampleBase + median;
     return true;
+}
+
+void CRadioSync::Calibrate()
+{
+    uint32_t measured;
+    if (!ms_bCalibrate || !GetMeasuredStart(measured))
+    {
+        return;
+    }
+    ms_bCalibrate = false;
+
+    // > 0 - it has started later than it was expected
+    const int32_t error = TimeDiff(measured, ms_nExpectedStart);
+    if (std::abs(error) < MAX_START_LATENCY_MS)
+    {
+        ms_nStartLatency = std::clamp(ms_nStartLatency + (ms_bLatencyKnown ? error / 2 : error), 0, MAX_START_LATENCY_MS);
+        ms_bLatencyKnown = true;
+    }
 }
 
 // The game adds tracks only when the last one starts, and that's too late to send them to the others. So the leader
@@ -411,7 +505,7 @@ void CRadioSync::Lead(SManager& manager, SStation& station)
             ms_bSendNow = true;
         }
         else if (std::abs(drift) > MAX_DRIFT_MS && ms_segment.resyncs < MAX_PRECISE_RESYNCS &&
-                 g_serverTime - ms_nLastResyncAt > RESYNC_COOLDOWN_MS)
+                 g_serverTime - ms_nLastResyncAt > GetResyncCooldown())
         {
             // it was frozen for a moment, but the others have kept listening
             Publish(active, &station);
@@ -513,18 +607,7 @@ void CRadioSync::Follow(SManager& manager, SStation& station)
     // > 0 - we are late
     const int32_t drift = TimeDiff(measured, timeline.startedAt);
 
-    if (ms_bCalibrate)
-    {
-        ms_bCalibrate = false;
-        if (std::abs(drift) < MAX_START_LATENCY_MS)
-        {
-            ms_nStartLatency = std::clamp(ms_nStartLatency + drift, 0, MAX_START_LATENCY_MS);
-        }
-    }
-
-    const int32_t maxDrift =
-        ms_segment.resyncs < MAX_PRECISE_RESYNCS ? MAX_DRIFT_MS : MAX_DRIFT_AFTER_RETRIES_MS;
-    if (std::abs(drift) > maxDrift && g_serverTime - ms_nLastResyncAt > RESYNC_COOLDOWN_MS && !IsPaused())
+    if (std::abs(drift) > MAX_DRIFT_MS && g_serverTime - ms_nLastResyncAt > GetResyncCooldown() && !IsPaused())
     {
         Resync(manager);
     }
@@ -538,7 +621,11 @@ void CRadioSync::Process()
     // the station is being tuned, it takes a while, so keep the position up to date
     if (ms_nPendingStation != 0 && manager.startRequested && manager.requested.station == ms_nPendingStation)
     {
-        FillFromTimeline(manager.requested, ms_aStations[ms_nPendingStation].timeline);
+        FillFromTimeline(manager.requested, ms_aStations[ms_nPendingStation]);
+    }
+    if (manager.startRequested)
+    {
+        ms_nExpectedStart = g_serverTime + ms_nStartLatency - manager.requested.playTime;
     }
 
     if (manager.mode != MODE_PLAYING || manager.startRequested || !RadioShared::IsSyncedStation(active.station) ||
@@ -564,7 +651,7 @@ void CRadioSync::Process()
         ms_nLastProgressAt = g_serverTime;
         ms_bMismatch = false;
         ms_bSendNow = true;
-        ms_bCalibrate = ms_nPendingStation == active.station && station.timeline.exact;
+        ms_bCalibrate = true;
         ms_nPendingStation = 0;
         ms_nListeningTo = active.station;
     }
@@ -579,6 +666,7 @@ void CRadioSync::Process()
     }
 
     Measure();
+    Calibrate();
 
     // the sound is frozen (alt-tab, pause menu), let somebody else lead
     if (g_serverTime - ms_nLastProgressAt > NO_PROGRESS_TIMEOUT_MS)
@@ -692,6 +780,8 @@ void CRadioVehicleSync::Process()
     static constexpr uint32_t TARGET_TIMEOUT_MS = 15000;
     static constexpr uint32_t RETUNE_INTERVAL_MS = 5000;
     static constexpr uint32_t CONFIRM_TIMEOUT_MS = 3000;
+    static constexpr uint32_t JOIN_TIME_MS = 5000;       // the others may be seen inside a bit later than they have got in
+    static constexpr uint32_t ANNOUNCE_DELAY_MS = 1500;
 
     CPlayerPed* pLocalPed = FindPlayerPed(0);
     CVehicle* pVehicle = pLocalPed && pLocalPed->m_nPedFlags.bInVehicle ? pLocalPed->m_pVehicle : nullptr;
@@ -710,11 +800,18 @@ void CRadioVehicleSync::Process()
         ms_vehicleId = pNetworkVehicle->m_vehicleId;
         ms_nTarget = 0;
         ms_nUnconfirmed = 0;
+        ms_nEnteredAt = g_serverTime;
+        ms_bJoined = false;
+    }
 
+    const bool hasJustEntered = g_serverTime - ms_nEnteredAt < JOIN_TIME_MS;
+    if (!ms_bJoined && ms_nUnconfirmed == 0 && hasJustEntered)
+    {
         // got in to somebody, listen to what they are listening
         auto it = ms_mapStations.find(ms_vehicleId);
         if (it != ms_mapStations.end() && HasOtherPlayers(pVehicle))
         {
+            ms_bJoined = true;
             ms_nTarget = it->second;
             ms_nTargetSince = g_serverTime;
             ms_nLastRetuneAt = 0;
@@ -734,13 +831,17 @@ void CRadioVehicleSync::Process()
         {
             ms_nTarget = 0;
         }
+        else if (station == 0)
+        {
+            ms_nTargetSince = g_serverTime;  // it is still tuning, or the game doesn't let it play yet
+        }
         else if (g_serverTime - ms_nTargetSince > TARGET_TIMEOUT_MS)
         {
             // couldn't switch it, don't make the others switch back to ours
             ms_nTarget = 0;
             ms_mapStations[ms_vehicleId] = station;
         }
-        else if (station != 0 && (ms_nLastRetuneAt == 0 || g_serverTime - ms_nLastRetuneAt > RETUNE_INTERVAL_MS))
+        else if (ms_nLastRetuneAt == 0 || g_serverTime - ms_nLastRetuneAt > RETUNE_INTERVAL_MS)
         {
             Retune(ms_nTarget);
             ms_nLastRetuneAt = std::max(g_serverTime, 1u);
@@ -754,8 +855,16 @@ void CRadioVehicleSync::Process()
         return;
     }
 
+    // Two who get in at the same time each have a station of their own: the one of the driver stays
+    const bool isPassenger = pVehicle->m_pDriver != pLocalPed;
+    if (isPassenger && !ms_bJoined && hasJustEntered)
+    {
+        return;
+    }
+
     auto it = ms_mapStations.find(ms_vehicleId);
-    if (it != ms_mapStations.end() && it->second == station)
+    if (it != ms_mapStations.end() &&
+        (it->second == station || (!ms_bJoined && g_serverTime - ms_nEnteredAt < ANNOUNCE_DELAY_MS)))
     {
         return;
     }

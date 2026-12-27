@@ -133,6 +133,7 @@ void CModLog::Init()
 
 void CModLog::HandleShutdown()
 {
+    ms_bIsClosing = true;
     Write(CLOSED_TEXT);
 }
 

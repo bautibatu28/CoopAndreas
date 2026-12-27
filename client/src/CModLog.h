@@ -21,9 +21,12 @@ public:
     // the last time the game was closed by a crash, a freeze or by force
     static bool WasClosedBadly() { return ms_bWasClosedBadly; }
 
+    static bool IsClosing() { return ms_bIsClosing; }
+
     // in the crash handler, so it allocates as little as possible
     static void ExplainCrash(char* buffer, size_t size, const char* moduleName);
 
 private:
     static inline bool ms_bWasClosedBadly = false;
+    static inline bool ms_bIsClosing = false;
 };

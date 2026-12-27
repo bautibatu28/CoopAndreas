@@ -3,6 +3,7 @@
 #include "CAutoCoop.h"
 #include "CChaosActions.h"
 #include "CChaosCall.h"
+#include "CChaosWatch.h"
 #include "CChaosExtra.h"
 #include "CChaosSky.h"
 #include "CChaosSync.h"
@@ -79,7 +80,6 @@ enum eScreenMode
     SCREEN_SLIT,
     SCREEN_DISCO,
     SCREEN_OLD_TV,
-    SCREEN_SNOW,
 };
 
 enum eBodyMode
@@ -988,7 +988,7 @@ static const SChaosEffect aEffects[] = {
     {84, L"Mirando por la rendija", 20 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_SLIT},
     {85, L"Luces de boliche", 30 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_DISCO},
     {86, L"Tele vieja", 30 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_OLD_TV},
-    {87, L"Nieva en Los Santos", 45 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_SNOW},
+    // 87 was the snow
     {90, L"Todos anchos", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_WIDE},
     {91, L"Todos aplastados", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_FLAT},
     {92, L"Todos de papel", 40 * S, CHAOS_GROUP_SIZE, false, BeginBody, nullptr, EndBody, BODY_PAPER},
@@ -1027,7 +1027,7 @@ static const std::vector<SChaosEffect>& GetTable()
         int count = 0;
         const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
         aTable.insert(aTable.end(), pExtra, pExtra + count);
-        for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll})
+        for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll, CChaosWatch::GetAll})
         {
             const SChaosEffect* pMore = getAll(count);
             aTable.insert(aTable.end(), pMore, pMore + count);
@@ -1245,6 +1245,7 @@ void CChaosEffects::EndFrame()
 void CChaosEffects::MoveCamera(CCamera* pCamera)
 {
     CChaosExtra::MoveCamera(pCamera);
+    CChaosWatch::MoveCamera(pCamera);
 
     float target = 0.0f;
     if (nRoll == ROLL_UPSIDE_DOWN)
@@ -1309,6 +1310,10 @@ void CChaosEffects::ModifyControls()
 {
     CPad* pPad = CPad::GetPad(0);
     CChaosExtra::ReadControls(pPad);
+    if (CChaosWatch::HoldControls(pPad))
+    {
+        return;
+    }
     if (nControls == CONTROLS_NORMAL && !bHorn)
     {
         return;
@@ -1514,21 +1519,6 @@ static void DrawOldTv(float width, float height, float time)
     DrawBox(0.0f, 0.0f, width, height, CRGBA(120, 95, 40, 60));
 }
 
-static void DrawSnow(float width, float height, float time)
-{
-    static constexpr int FLAKES = 130;
-
-    for (int i = 0; i < FLAKES; i++)
-    {
-        uint32_t hash = CChaosSync::Mix(0x5A0F, i);
-        float size = height * (0.0022f + 0.0014f * (hash % 4));
-        float speed = 0.09f + 0.05f * (hash % 4);  // the big ones are closer, so they are faster
-        float x = static_cast<float>(hash / 7 % 1000) / 1000.0f + 0.02f * sinf(time * 0.8f + i);
-        float y = fmodf(static_cast<float>(hash / 7000 % 1000) / 1000.0f + time * speed, 1.0f);
-        DrawBox(x * width, y * height, size, size, CRGBA(255, 255, 255, 215));
-    }
-}
-
 void CChaosEffects::DrawScreen()
 {
     // everything has been drawn, the game may use the skeletons again
@@ -1539,6 +1529,7 @@ void CChaosEffects::DrawScreen()
         CChaosSky::Draw();
         CChaosExtra::Draw();
         CChaosCall::Draw();
+        CChaosWatch::Draw();
     }
 
     if (nScreen == SCREEN_NORMAL || CCutsceneMgr::ms_running || FrontEndMenuManager.m_bMenuActive)
@@ -1597,9 +1588,6 @@ void CChaosEffects::DrawScreen()
         }
         case SCREEN_OLD_TV:
             DrawOldTv(width, height, time);
-            break;
-        case SCREEN_SNOW:
-            DrawSnow(width, height, time);
             break;
     }
 }

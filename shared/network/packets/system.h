@@ -167,28 +167,14 @@ class ServerTimeRequest : public Packet
     DEFINE_PACKET_TYPE(ServerTimeRequest, ePacketType::SERVER_TIME_REQUEST, ePacketChannel::SYSTEM);
 
 public:
+    uint32_t clientTick = 0;  // when it was asked. The server sends it back, so an answer that comes late isn't taken for another one
     server_time_t serverTimeRespond = 0;
 
 private:
     template <typename Stream>
     bool Serialize(Stream& stream)
     {
-        if (Stream::IsWriting)
-        {
-// dont write anything as a client
-#ifdef COOP_CLIENT
-            return true;
-#endif
-        }
-
-        if (Stream::IsReading)
-        {
-// dont read anything as a server
-#ifdef COOP_SERVER
-            return true;
-#endif
-        }
-
+        serialize_uint32(stream, clientTick);
         serialize_uint32(stream, serverTimeRespond);
         return true;
     }

@@ -20,6 +20,9 @@ public:
     static void BeforeCommand(CRunningScript* pScript);
     static void AfterCommand(CRunningScript* pScript, int opcode);
 
+    // `condition` and `logicalOp` - the ones from before the command
+    static void ChangeAnswer(CRunningScript* pScript, bool isTrue, bool condition, uint16_t logicalOp);
+
     // the mission of the host wants something from this player, but he is busy with his own minigame
     static bool ShouldIgnore(int opcode);
 

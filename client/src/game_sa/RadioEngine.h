@@ -123,6 +123,10 @@ int GetPlayingTrackId();
 int GetTrackCount();
 bool GetPlayback(SPlayback& playback);
 
+// Where the current track is heard right now, calculated from the sound card itself. It is known from the moment when the track
+// begins to be decoded, some seconds before it is heard: then it is < 0
+bool GetAudiblePosition(int32_t& positionMs);
+
 // For the audio thread, when it is asked for the next half of the sound buffer: how soon that half will be heard, ms
 int GetTimeUntilNextBuffer();
 bool IsPaused();

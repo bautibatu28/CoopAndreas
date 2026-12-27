@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "CAreaSync.h"
 #include "CTeamDance.h"
 #include "CTeamPlay.h"
 #include "CTeamRace.h"
@@ -33,6 +34,11 @@ PACKET_HANDLER(ePacketType::TEAM_DANCE_MOVE, Packets::Team::DanceMove* pDanceMov
 PACKET_HANDLER(ePacketType::TEAM_RACE, Packets::Team::Race* pRace)
 {
     CTeamRace::HandlePacket(*pRace);
+}
+
+PACKET_HANDLER(ePacketType::TEAM_AREA, Packets::Team::Area* pArea)
+{
+    CAreaSync::HandlePacket(*pArea);
 }
 
 PACKET_HANDLER(ePacketType::TEAM_ACTION, Packets::Team::Action* pAction)

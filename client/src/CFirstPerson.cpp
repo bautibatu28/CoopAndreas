@@ -17,10 +17,30 @@ static constexpr float SMOOTHING_SPEED = 14.0f;  // 1/s
 static constexpr float TURN_START_ANGLE = 0.7f;
 static constexpr float TURN_STOP_ANGLE = 0.1f;
 
+// the bumper camera hides the vehicle
 static constexpr int BUMPER_ZOOM = 0;
+static constexpr int CLOSE_ZOOM = 1;
+
+static constexpr float MAX_YAW = 2.6f;
+static constexpr float MIN_PITCH = -0.9f;
+static constexpr float MAX_PITCH = 1.0f;
+static constexpr float SIDE_YAW = 1.4f;             // the keys to look to the sides
+static constexpr uint32_t CENTER_AFTER_MS = 1500;  // without the mouse, it looks forward again if the vehicle is moving
+static constexpr float MOVING_SPEED = 0.06f;
+static constexpr float BIKE_LEAN = 0.45f;          // how much of the leaning of a bike is seen
+
+// The head goes with the vehicle, so a vehicle that spins like a top would be only a flashing blur
+static constexpr float DIZZY_TURN_SPEED = 0.11f;
+static constexpr uint32_t DIZZY_MS = 900;
 
 static const uintptr_t aFind3rdPersonTargetCalls[] = {
     0x60B703, 0x61F06D, 0x627E34, 0x628469, 0x62AD98, 0x73E8CC, 0x7403BE};
+
+static float Dot(const CVector& a, const CVector& b)
+{ return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+static CVector Cross(const CVector& a, const CVector& b)
+{ return CVector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
 
 static void __fastcall CCamera__CalculateDerivedValues_Hook(CCamera* This, SKIP_EDX, bool mirror, bool oriented)
 {
@@ -110,9 +130,39 @@ bool CFirstPerson::IsUsable(CCamera* pCamera)
     eCamMode mode = pCamera->m_aCams[pCamera->m_nActiveCam].m_nMode;
     if (pPed->m_nPedFlags.bInVehicle)
     {
-        return mode == MODE_1STPERSON;
+        return IsUsableInVehicle(pPed, mode);
     }
-    return (mode == MODE_FOLLOWPED || mode == MODE_AIMWEAPON) && !pPed->m_pIntelligence->GetTaskSwim();
+    return (mode == MODE_FOLLOWPED || mode == MODE_AIMWEAPON || mode == MODE_AIMWEAPON_ATTACHED) &&
+           !pPed->m_pIntelligence->GetTaskSwim();
+}
+
+bool CFirstPerson::IsUsableInVehicle(CPlayerPed* pPed, eCamMode mode)
+{
+    CVehicle* pVehicle = pPed->m_pVehicle;
+    if (!pVehicle || !pVehicle->m_matrix || CWorld::Players[0].m_pRemoteVehicle)
+    {
+        return false;
+    }
+    switch (pVehicle->m_nModelIndex)
+    {
+        case MODEL_RHINO:  // the camera aims the cannon
+        case MODEL_FIRETRUK:
+        case MODEL_SWATVAN:
+            return false;
+    }
+
+    uint32_t now = GetTickCount();
+    if (pVehicle->m_vecTurnSpeed.Magnitude() > DIZZY_TURN_SPEED)
+    {
+        ms_nDizzyAt = std::max<uint32_t>(now, 1);
+    }
+    if (ms_nDizzyAt != 0 && now - ms_nDizzyAt < DIZZY_MS)
+    {
+        return false;
+    }
+    ms_nDizzyAt = 0;
+    return mode == MODE_CAM_ON_A_STRING || mode == MODE_BEHINDCAR || mode == MODE_BEHINDBOAT || mode == MODE_1STPERSON ||
+           mode == MODE_AIMWEAPON_FROMCAR;
 }
 
 CVector CFirstPerson::FindEyes(CPlayerPed* pPed, const CVector& front)
@@ -126,11 +176,6 @@ CVector CFirstPerson::FindEyes(CPlayerPed* pPed, const CVector& front)
     {
         eyes.x += front.x / length * EYES_FORWARD;
         eyes.y += front.y / length * EYES_FORWARD;
-    }
-
-    if (pPed->m_nPedFlags.bInVehicle)
-    {
-        return eyes;
     }
 
     // take the shaking of the animations away
@@ -150,6 +195,105 @@ CVector CFirstPerson::FindEyes(CPlayerPed* pPed, const CVector& front)
     return CVector(position.x + ms_vecOffset.x, position.y + ms_vecOffset.y, position.z + ms_vecOffset.z);
 }
 
+// From the seat. Without the shaking of the animations, and never a frame behind the vehicle
+CVector CFirstPerson::FindEyesInVehicle(CPlayerPed* pPed)
+{
+    const CMatrix& vehicle = *pPed->m_pVehicle->m_matrix;
+    RwV3d head{};
+    pPed->GetBonePosition(head, BONE_ID_HEAD, true);
+
+    // plugin-sdk calls `up` the direction to the front, and `at` the one to the top
+    CVector difference = CVector(head.x, head.y, head.z) - vehicle.pos;
+    CVector offset(Dot(difference, vehicle.right), Dot(difference, vehicle.up) + EYES_FORWARD,
+        Dot(difference, vehicle.at) + EYES_UP);
+    if (ms_bActive && ms_pVehicle == pPed->m_pVehicle)
+    {
+        float t = std::min(CTimer::ms_fTimeStep / 50.0f * SMOOTHING_SPEED, 1.0f);
+        ms_vecOffset = ms_vecOffset + (offset - ms_vecOffset) * t;
+    }
+    else
+    {
+        ms_vecOffset = offset;
+    }
+    return vehicle.pos + vehicle.right * ms_vecOffset.x + vehicle.up * ms_vecOffset.y + vehicle.at * ms_vecOffset.z;
+}
+
+// where the head is turned to, relative to the vehicle
+void CFirstPerson::ProcessLook(CPlayerPed* pPed)
+{
+    CVehicle* pVehicle = pPed->m_pVehicle;
+    CPad* pPad = CPad::GetPad(0);
+    uint32_t now = GetTickCount();
+    float seconds = std::min(CTimer::ms_fTimeStep / 50.0f, 0.1f);
+
+    if (ms_pVehicle != pVehicle)
+    {
+        ms_fYaw = ms_fPitch = ms_fKeysYaw = 0.0f;
+        ms_nMouseAt = 0;
+    }
+
+    bool isAircraft = pVehicle->m_nVehicleSubType == VEHICLE_PLANE || pVehicle->m_nVehicleSubType == VEHICLE_HELI;
+    bool isMouseFree = isAircraft ? !CVehicle::m_bEnableMouseFlying : !CVehicle::m_bEnableMouseSteering;
+    const CMouseControllerState& mouse = CPad::NewMouseControllerState;
+    if ((isMouseFree || pVehicle->m_pDriver != pPed) && (mouse.x != 0.0f || mouse.y != 0.0f))
+    {
+        ms_fYaw = std::clamp(ms_fYaw - 3.0f * mouse.x * CCamera::m_fMouseAccelHorzntal, -MAX_YAW, MAX_YAW);
+        ms_fPitch = std::clamp(ms_fPitch + 4.0f * mouse.y * CCamera::m_fMouseAccelVertical, MIN_PITCH, MAX_PITCH);
+        ms_nMouseAt = now;
+    }
+    else if (now - ms_nMouseAt > CENTER_AFTER_MS && pVehicle->m_vecMoveSpeed.Magnitude() > MOVING_SPEED)
+    {
+        float t = std::min(seconds * 3.0f, 1.0f);
+        ms_fYaw -= ms_fYaw * t;
+        ms_fPitch -= ms_fPitch * t;
+    }
+
+    bool isLeft = pPad->GetLookLeft();
+    bool isRight = pPad->GetLookRight();
+    float target = 0.0f;
+    if (pPad->GetLookBehindForCar() || (isLeft && isRight))
+    {
+        target = MAX_YAW;
+    }
+    else if (isLeft != isRight)
+    {
+        target = isLeft ? SIDE_YAW : -SIDE_YAW;
+    }
+    ms_fKeysYaw += (target - ms_fKeysYaw) * std::min(seconds * 12.0f, 1.0f);
+}
+
+void CFirstPerson::TurnWithVehicle(CCamera* pCamera, CVehicle* pVehicle)
+{
+    const CMatrix& vehicle = *pVehicle->m_matrix;
+    CVector forward = vehicle.up;
+    CVector top = vehicle.at;
+    if (pVehicle->m_nVehicleType == VEHICLE_BIKE && top.z > 0.3f)
+    {
+        top = top * BIKE_LEAN + CVector(0.0f, 0.0f, 1.0f) * (1.0f - BIKE_LEAN);
+        top = top - forward * Dot(top, forward);
+        top.Normalise();
+    }
+    CVector side = Cross(forward, top);  // to the right
+
+    float yaw = std::clamp(ms_fYaw + ms_fKeysYaw, -MAX_YAW, MAX_YAW);
+    CVector level = forward * cosf(yaw) - side * sinf(yaw);
+    CVector front = level * cosf(ms_fPitch) + top * sinf(ms_fPitch);
+    CVector up = top * cosf(ms_fPitch) - level * sinf(ms_fPitch);
+    front.Normalise();
+    up.Normalise();
+
+    CMatrix& matrix = pCamera->m_mCameraMatrix;
+    // the matrix of the camera has the side the other way around
+    CVector right = Cross(up, front);
+    if (Dot(Cross(matrix.at, matrix.up), matrix.right) < 0.0f)
+    {
+        right = right * -1.0f;
+    }
+    matrix.right = right;
+    matrix.up = front;
+    matrix.at = up;
+}
+
 void CFirstPerson::MoveCamera(CCamera* pCamera)
 {
     if (!IsUsable(pCamera))
@@ -159,7 +303,23 @@ void CFirstPerson::MoveCamera(CCamera* pCamera)
     }
 
     CPlayerPed* pPed = FindPlayerPed(0);
-    ms_vecEyes = FindEyes(pPed, pCamera->m_aCams[pCamera->m_nActiveCam].m_vecFront);
+    const CCam& cam = pCamera->m_aCams[pCamera->m_nActiveCam];
+    if (pPed->m_nPedFlags.bInVehicle)
+    {
+        ms_vecEyes = FindEyesInVehicle(pPed);
+        // while he aims, the camera of the game says where
+        if (cam.m_nMode != MODE_AIMWEAPON_FROMCAR)
+        {
+            ProcessLook(pPed);
+            TurnWithVehicle(pCamera, pPed->m_pVehicle);
+        }
+        ms_pVehicle = pPed->m_pVehicle;
+    }
+    else
+    {
+        ms_vecEyes = FindEyes(pPed, cam.m_vecFront);
+        ms_pVehicle = nullptr;
+    }
     ms_bActive = true;
 
     pCamera->m_mCameraMatrix.pos = ms_vecEyes;
@@ -169,8 +329,9 @@ void CFirstPerson::MoveCamera(CCamera* pCamera)
 
 bool CFirstPerson::GetAimSource(CCamera* pCamera, CVector& source)
 {
+    eCamMode mode = pCamera->m_aCams[pCamera->m_nActiveCam].m_nMode;
     if (!ms_bActive || CWorld::PlayerInFocus != 0 ||
-        pCamera->m_aCams[pCamera->m_nActiveCam].m_nMode != MODE_AIMWEAPON)
+        (mode != MODE_AIMWEAPON && mode != MODE_AIMWEAPON_FROMCAR && mode != MODE_AIMWEAPON_ATTACHED))
     {
         return false;
     }
@@ -219,14 +380,10 @@ void CFirstPerson::Process()
     }
 
     bool isInVehicle = pPed->m_nPedFlags.bInVehicle;
-    if (isInVehicle && !ms_bWasInVehicle)
+    if (isInVehicle && !ms_bWasInVehicle && TheCamera.m_nCarZoom == BUMPER_ZOOM)
     {
-        // the player can still choose another camera with the usual key
-        if (ms_nSavedCarZoom < 0)
-        {
-            ms_nSavedCarZoom = static_cast<int>(TheCamera.m_nCarZoom);
-        }
-        TheCamera.m_nCarZoom = BUMPER_ZOOM;
+        ms_nSavedCarZoom = BUMPER_ZOOM;
+        TheCamera.m_nCarZoom = CLOSE_ZOOM;
     }
     ms_bWasInVehicle = isInVehicle;
 

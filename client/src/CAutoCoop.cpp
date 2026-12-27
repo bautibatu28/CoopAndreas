@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "CAutoCoop.h"
 #include "CModLog.h"
+#include <CEntryExitManager.h>
 #include <CNetworkCheckpoint.h>
 #include <Commands/Commands/CCommandTeleportPlayersToHostSafely.h>
 #include <algorithm>
@@ -31,9 +32,14 @@ static constexpr uint32_t REPEAT_MS = 400;
 static constexpr uint32_t WRONG_AREA_MS = 3000;
 static constexpr int VISIBLE_EVERYWHERE = 13;
 
+static constexpr float SAME_ROOM_DISTANCE = 12.0f;
+static constexpr uint32_t STRAY_MS = 5000;
+
 static CVector positionBefore;
+static int nAreaBefore = 0;
 static bool bPositionKnown = false;
 static uint32_t nTeleportAskedAt = 0;  // 0 if there is nothing to do
+static bool bInteriorChanged = false;  // through a door of the mission, the place may be the same one
 
 static struct
 {
@@ -190,6 +196,7 @@ void CAutoCoop::BeforeCommand(const CRunningScript* pScript)
     if (CPlayerPed* pPlayerPed = FindPlayerPed(0))
     {
         positionBefore = GetHostPosition(pPlayerPed);
+        nAreaBefore = pPlayerPed->m_nAreaCode;
         bPositionKnown = true;
     }
 }
@@ -272,7 +279,18 @@ void CAutoCoop::AfterCommand(CRunningScript* pScript, int opcode)
     CheckLocate(opcode);
 
     CPlayerPed* pPlayerPed = FindPlayerPed(0);
-    if (pPlayerPed && (GetHostPosition(pPlayerPed) - positionBefore).Magnitude() > TELEPORT_MIN_DISTANCE)
+    if (!pPlayerPed)
+    {
+        return;
+    }
+    if (pPlayerPed->m_nAreaCode != nAreaBefore)
+    {
+        // some of them are only a step away: the building of the russians is in its real place, in the middle of the city
+        nTeleportAskedAt = std::max<uint32_t>(GetTickCount(), 1);
+        bInteriorChanged = true;
+        CModLog::Write("Mision %.8s: el anfitrion paso del interior %d al %d", pScript->m_szName, nAreaBefore, pPlayerPed->m_nAreaCode);
+    }
+    else if ((GetHostPosition(pPlayerPed) - positionBefore).Magnitude() > TELEPORT_MIN_DISTANCE)
     {
         nTeleportAskedAt = std::max<uint32_t>(GetTickCount(), 1);
         CModLog::Note("la mision %.8s llevo al anfitrion a otro lugar", pScript->m_szName);
@@ -370,6 +388,7 @@ static void ProcessTeleport()
     if (passed > TELEPORT_TIMEOUT_MS || !CTheScripts::IsPlayerOnAMission() || !pPlayerPed || !pPlayerPed->IsAlive())
     {
         nTeleportAskedAt = 0;
+        bInteriorChanged = false;
         return;
     }
     if (passed < TELEPORT_DELAY_MS || CCutsceneMgr::ms_running || !CAutoCoop::IsSafePlace(pPlayerPed))
@@ -377,6 +396,8 @@ static void ProcessTeleport()
         return;
     }
     nTeleportAskedAt = 0;
+    float minDistance = bInteriorChanged ? SAME_ROOM_DISTANCE : TELEPORT_MIN_DISTANCE;
+    bInteriorChanged = false;
 
     CVector position = GetHostPosition(pPlayerPed);
     CVehicle* pHostVehicle = pPlayerPed->m_nPedFlags.bInVehicle ? pPlayerPed->m_pVehicle : nullptr;
@@ -385,7 +406,7 @@ static void ProcessTeleport()
     {
         CPlayerPed* pPed = pNetworkPlayer->m_pPed;
         if (!pPed || !pPed->IsAlive() || (pHostVehicle && pPed->m_nPedFlags.bInVehicle && pPed->m_pVehicle == pHostVehicle) ||
-            (pPed->GetPosition() - position).Magnitude() < TELEPORT_MIN_DISTANCE)
+            (pPed->m_nAreaCode == pPlayerPed->m_nAreaCode && (pPed->GetPosition() - position).Magnitude() < minDistance))
         {
             continue;
         }
@@ -394,8 +415,43 @@ static void ProcessTeleport()
 
     if (!aPlayers.empty())
     {
-        CModLog::Note("llevo a %d jugadores con el anfitrion", static_cast<int>(aPlayers.size()));
+        CModLog::Write("Mision: llevo a %d jugadores con el anfitrion", static_cast<int>(aPlayers.size()));
         CCommandTeleportPlayersToHostSafely::Teleport(aPlayers, true);
+    }
+}
+
+// The missions close the doors while they are inside, so somebody who has died or who came later can't get in by himself
+static void ProcessStrays()
+{
+    static uint32_t strayedSince = 0;
+
+    CPlayerPed* pPlayerPed = FindPlayerPed(0);
+    bool isAnyoneOutside = false;
+    if (pPlayerPed && pPlayerPed->IsAlive() && pPlayerPed->m_nAreaCode != 0 && pPlayerPed->m_nAreaCode != VISIBLE_EVERYWHERE &&
+        CEntryExitManager::ms_bDisabled && !CCutsceneMgr::ms_running && !TheCamera.m_bWideScreenOn && nTeleportAskedAt == 0 &&
+        CAutoCoop::IsAutoMissionRunning())
+    {
+        for (auto pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+        {
+            CPlayerPed* pPed = pNetworkPlayer->m_pPed;
+            isAnyoneOutside |= pPed && pPed->IsAlive() && pPed->m_nAreaCode != pPlayerPed->m_nAreaCode;
+        }
+    }
+
+    uint32_t now = GetTickCount();
+    if (!isAnyoneOutside)
+    {
+        strayedSince = 0;
+    }
+    else if (strayedSince == 0)
+    {
+        strayedSince = std::max<uint32_t>(now, 1);
+    }
+    else if (now - strayedSince > STRAY_MS)
+    {
+        strayedSince = 0;
+        nTeleportAskedAt = std::max<uint32_t>(now, 1);
+        bInteriorChanged = true;
     }
 }
 
@@ -443,6 +499,7 @@ void CAutoCoop::Process()
     {
         HideCheckpoint();
     }
+    ProcessStrays();
     ProcessTeleport();
 }
 

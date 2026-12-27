@@ -41,8 +41,10 @@
 #include <CChaosSync.h>
 #include <CModLog.h>
 #include <CScriptGuard.h>
+#include <CShopGuard.h>
 #include <CTaskGuard.h>
 #include <CFxGuard.h>
+#include <CAreaSync.h>
 #include <CAutoCoop.h>
 #include <CTeamPlay.h>
 #include <UI/CEmoteMenu.h>
@@ -251,6 +253,8 @@ public:
                 CEmoteSync::Process();
                 CSkinSync::Process();
                 CChaosSync::Process();
+                CAreaSync::Process();
+                CShopGuard::Process();
                 CAutoCoop::Process();
                 CTeamPlay::Process();
                 CChaosMode::Process();

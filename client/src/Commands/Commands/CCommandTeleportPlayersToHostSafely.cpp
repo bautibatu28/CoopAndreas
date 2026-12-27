@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CCommandTeleportPlayersToHostSafely.h"
+#include <CAreaSync.h>
 #include <CGeneral.h>
 #include <CPedPlacement.h>
 
@@ -78,6 +79,7 @@ void CCommandTeleportPlayersToHostSafely::Teleport(const std::vector<CNetworkPla
 		packet.heading = FindPlayerPed(0)->m_fCurrentRotation;
 		packet.bSetArea = setArea;
 		packet.areaId = FindPlayerPed(0)->m_nAreaCode;
+		CAreaSync::WriteDoor(packet);
 		GetPacketFactory().Send(packet);
 	}
 }

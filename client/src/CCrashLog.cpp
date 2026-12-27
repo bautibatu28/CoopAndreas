@@ -256,6 +256,11 @@ static INT_PTR CALLBACK DialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 }
 
 LONG __stdcall CCrashLog::ExceptionHandler(_EXCEPTION_POINTERS* exceptionInfo) {
+    if (CModLog::IsClosing()) {
+        // everything is already saved and closed, the game only fails while it frees the memory. Nobody has to see that
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+
     ms_pExceptionPointers = exceptionInfo;
 
     CNetwork::DisconnectOnCrash();

@@ -25,6 +25,7 @@ private:
         playerid_t leader{};
         uint32_t receivedAt = 0;
         RadioShared::Timeline timeline{};
+        RadioShared::Timeline previous{};  // the leader goes on to the next track some seconds before it is heard
     };
 
     // the track that is playing right now
@@ -37,6 +38,7 @@ private:
 
         int32_t samples[3]{};  // measured `startedAt`, relative to `sampleBase`
         uint32_t sampleBase = 0;
+        uint32_t sampledAt = 0;
         int sampleCount = 0;
     };
 
@@ -46,13 +48,17 @@ private:
 
     static void BeginSegment(const RadioEngine::SSettings& active, bool justStarted);
     static void Measure();
+    static void Calibrate();
+    static void AddSample(uint32_t startedAt);
     static bool GetMeasuredStart(uint32_t& startedAt);
 
     static void Lead(RadioEngine::SManager& manager, SStation& station);
     static void Follow(RadioEngine::SManager& manager, SStation& station);
     static void ExtendQueue(RadioEngine::SManager& manager);
     static void ApplyQueue(RadioEngine::SSettings& active, const RadioShared::Timeline& timeline, int from, int to);
-    static void FillFromTimeline(RadioEngine::SSettings& settings, const RadioShared::Timeline& timeline);
+    static RadioShared::Timeline GetAudibleTimeline(const SStation& station);
+    static void FillFromTimeline(RadioEngine::SSettings& settings, const SStation& station);
+    static uint32_t GetResyncCooldown();
     static void Resync(RadioEngine::SManager& manager);
 
     static void Publish(const RadioEngine::SSettings& active, SStation* pStation);
@@ -70,12 +76,18 @@ private:
     static inline bool ms_bMismatch = false;
     static inline bool ms_bSendNow = false;
 
+    // whether the position which is read from the sound card agrees with the one of the game, when that one is reliable
+    static inline int ms_nPreciseTrust = 3;
+
     static inline uint32_t ms_nLastStamp = 0;
     static inline uint32_t ms_nLastProgressAt = 0;
 
-    // how long it takes to start a track, it is measured and corrected
+    // How long it takes to start a track. It is measured each time when the radio starts, also when nobody else is listening, so
+    // it is already known when it is needed
     static inline int ms_nStartLatency = 150;
     static inline bool ms_bCalibrate = false;
+    static inline bool ms_bLatencyKnown = false;
+    static inline uint32_t ms_nExpectedStart = 0;  // of the track, if the latency is right
 };
 
 // Everyone in the same vehicle listens to the same station
@@ -94,6 +106,8 @@ private:
     static inline vehicleid_t ms_vehicleId{};
     static inline int ms_nTarget = 0;  // the station to switch to, 0 - none
     static inline uint32_t ms_nTargetSince = 0;
+    static inline uint32_t ms_nEnteredAt = 0;
+    static inline bool ms_bJoined = false;  // took the station of the ones who were inside
     static inline uint32_t ms_nLastRetuneAt = 0;
     static inline int ms_nUnconfirmed = 0;  // announced, but not received back yet
     static inline uint32_t ms_nAnnouncedAt = 0;

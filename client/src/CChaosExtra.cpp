@@ -259,15 +259,106 @@ static void EndIce(SChaosRun&)
     aTraction.clear();
 }
 
+// Spinning tops. The game turns a vehicle less than 90 degrees per frame, no matter how fast it is, and near that it would look
+// as if it stood still. This is about eight turns per second, the fastest that is still seen as a blur
+static constexpr float TOP_SPEED = 1.25f;
+static constexpr float TOP_DISTANCE = 90.0f;
+
+static bool bTops = false;
+static bool bTopCamera = false;
+static CVector vecTopCamera;           // relative to the vehicle
+static std::map<int, bool> aTops;      // handle -> it was already collision proof
+
+static void BeginSpinningTops(SChaosRun&)
+{
+    aTops.clear();
+    bTops = true;
+    bTopCamera = false;
+    // they take off a bit, otherwise the ground would throw them away
+    ForEachOwnVehicle(TOP_DISTANCE, [](CVehicle* pVehicle) { Launch(pVehicle, 0.05f); });
+}
+
 static void ProcessSpinningTops(SChaosRun& run)
 {
-    float speed = Roll(run, 1) % 2 == 0 ? 0.11f : -0.11f;
-    ForEachOwnVehicle(90.0f,
+    static constexpr float MAX_DRIFT = 0.45f;
+
+    const float step = GetStep();
+    const float seconds = run.elapsed / 1000.0f;
+    const float speed = std::min(0.12f + seconds * 0.8f, TOP_SPEED) * (Roll(run, 1) % 2 == 0 ? 1.0f : -1.0f);
+    ForEachOwnVehicle(TOP_DISTANCE,
         [&](CVehicle* pVehicle)
         {
             WakeUp(pVehicle);
-            pVehicle->m_vecTurnSpeed.z = speed;
+            aTops.emplace(CPools::GetVehicleRef(pVehicle), pVehicle->m_nPhysicalFlags.bCollisionProof != 0);
+            pVehicle->m_nPhysicalFlags.bCollisionProof = 1;
+            pVehicle->m_vecTurnSpeed = CVector(0.0f, 0.0f, speed);
+
+            CVector& drift = pVehicle->m_vecMoveSpeed;
+            drift = drift * std::max(1.0f - 0.03f * step, 0.0f);
+            const float length = sqrtf(drift.x * drift.x + drift.y * drift.y);
+            if (length > MAX_DRIFT)
+            {
+                drift.x *= MAX_DRIFT / length;
+                drift.y *= MAX_DRIFT / length;
+            }
+            drift.z = std::clamp(drift.z, -0.02f, 0.05f) + GRAVITY * step;
         });
+
+    // the ones of the others, between two of their messages
+    CPlayerPed* pPlayer = GetPlayer();
+    for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
+    {
+        CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
+        if (pPlayer && pVehicle && pVehicle->m_matrix && !pNetworkVehicle->m_bSyncing && !IsTrain(pVehicle) &&
+            pVehicle->m_nStatus != STATUS_WRECKED && pVehicle->m_pDriver != pPlayer &&
+            GetDistance(pVehicle->GetPosition(), pPlayer->GetPosition()) < TOP_DISTANCE)
+        {
+            pVehicle->m_vecTurnSpeed.z = speed;
+        }
+    }
+    ProtectFromFall(3000);
+}
+
+static void EndSpinningTops(SChaosRun&)
+{
+    for (const auto& top : aTops)
+    {
+        if (CVehicle* pVehicle = CPools::GetVehicle(top.first))
+        {
+            pVehicle->m_nPhysicalFlags.bCollisionProof = top.second ? 1 : 0;
+            pVehicle->m_vecTurnSpeed = pVehicle->m_vecTurnSpeed * 0.05f;
+        }
+    }
+    aTops.clear();
+    bTops = false;
+}
+
+// The camera of the game follows the back of the vehicle, so it would go around like crazy too. It stays where it was
+static void HoldTopCamera(CCamera* pCamera, CPlayerPed* pPed)
+{
+    CMatrix& matrix = pCamera->m_mCameraMatrix;
+    const CVector center = pPed->m_pVehicle->GetPosition();
+    if (!bTopCamera)
+    {
+        bTopCamera = true;
+        CVector front = matrix.up;
+        front.z = std::clamp(front.z, -0.6f, 0.0f);
+        vecTopCamera = matrix.pos - center;
+        if (vecTopCamera.Magnitude() < 4.0f || vecTopCamera.Magnitude() > 25.0f || vecTopCamera.z < 0.5f)
+        {
+            vecTopCamera = front * -8.0f;
+            vecTopCamera.z = 2.6f;
+        }
+    }
+    CVector front = vecTopCamera * -1.0f;
+    front.z += 0.7f;
+    front.Normalise();
+    CVector side(front.y, -front.x, 0.0f);  // to the right
+    side.Normalise();
+    matrix.right = side * -1.0f;  // to the left, as the game does it
+    matrix.up = front;
+    matrix.at = CVector(side.y * front.z - side.z * front.y, side.z * front.x - side.x * front.z, side.x * front.y - side.y * front.x);
+    matrix.pos = center + vecTopCamera;
 }
 
 static void BeginWeightless(SChaosRun&)
@@ -1216,6 +1307,11 @@ static void EndView(SChaosRun&)
 void CChaosExtra::MoveCamera(CCamera* pCamera)
 {
     CPlayerPed* pPed = GetPlayer();
+    if (bTops && pPed && IsInVehicle(pPed) && !CCutsceneMgr::ms_running && !TheCamera.m_bWideScreenOn)
+    {
+        HoldTopCamera(pCamera, pPed);
+        return;
+    }
     if (nView == VIEW_NORMAL || !pPed || CCutsceneMgr::ms_running)
     {
         return;
@@ -1283,7 +1379,7 @@ static const SChaosEffect aEffects[] = {
     {99, L"Ruedas gigantes", 45 * S, CHAOS_GROUP_VEHICLE_LOOK, false, BeginVehicleLook, nullptr, EndVehicleLook,
         LOOK_BIG_WHEELS},
     {100, L"Pista de hielo", 30 * S, CHAOS_GROUP_NONE, false, BeginIce, nullptr, EndIce},
-    {101, L"Autos trompo", 9 * S, CHAOS_GROUP_VEHICLES, false, nullptr, ProcessSpinningTops, nullptr},
+    {101, L"Autos trompo", 9 * S, CHAOS_GROUP_VEHICLES, true, BeginSpinningTops, ProcessSpinningTops, EndSpinningTops},
     {102, L"Autos sin peso", 18 * S, CHAOS_GROUP_VEHICLES, false, BeginWeightless, ProcessWeightless, nullptr},
     {103, L"Turbo a fondo", 35 * S, CHAOS_GROUP_VEHICLES, false, nullptr, ProcessTurbo, nullptr},
     {104, L"Se clavan todos los autos", 7 * S, CHAOS_GROUP_VEHICLES, false, nullptr, ProcessStuck, nullptr},

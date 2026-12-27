@@ -294,4 +294,23 @@ private:
         return TeamShared::SerializeVector(stream, position) && TeamShared::SerializeVector(stream, direction);
     }
 };
+
+// in which interior the player is, 0 - outside. Every player sends his own one
+class Area : public Packet
+{
+    DEFINE_PACKET_TYPE(Area, ePacketType::TEAM_AREA, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    uint8_t area = 0;
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_bits(stream, area, 8);
+        return true;
+    }
+};
 }  // namespace Packets::Team

@@ -248,6 +248,10 @@ void CAimSync::ProcessSyncing()
 
     uint32_t nResyncRate;
     GetCameraResyncRate(nResyncRate);
+    if (ms_bWatched)
+    {
+        nResyncRate = std::min<uint32_t>(nResyncRate, 60);
+    }
 
     if (tickCount - lastPlayerCameraSyncTick > nResyncRate)
     {

@@ -53,6 +53,50 @@ bool GetPlayback(SPlayback& playback)
     return true;
 }
 
+bool GetAudiblePosition(int32_t& positionMs)
+{
+    static constexpr uint32_t HALF_BUFFER_SIZE = 0x60000;
+    static constexpr uint32_t BYTES_PER_SAMPLE = 4;
+    static constexpr int GET_CURRENT_POSITION = 4;  // IDirectSoundBuffer::GetCurrentPosition
+    static constexpr int32_t STATE_STARTED = -1;
+    static constexpr int32_t STATE_PLAYING = -3;
+
+    const uintptr_t channel = reinterpret_cast<uintptr_t>(AEAudioHardware.m_streamThread.m_pStreamingChannel);
+    void** pBuffer = channel ? *reinterpret_cast<void***>(channel + 0x8) : nullptr;
+    const uint32_t frequency = channel ? *reinterpret_cast<volatile uint32_t*>(channel + 0x3C) : 0;
+    if (!pBuffer || frequency < 8000 || frequency > 96000)
+    {
+        return false;
+    }
+    const int32_t state = *reinterpret_cast<volatile int32_t*>(channel + 0x60074);
+    if (state != STATE_STARTED && state != STATE_PLAYING)
+    {
+        return false;
+    }
+
+    using GetCurrentPosition = HRESULT(__stdcall*)(void* This, DWORD* pPlayCursor, DWORD* pWriteCursor);
+    DWORD cursor = 0;
+    void** pMethods = static_cast<void**>(*pBuffer);
+    if (reinterpret_cast<GetCurrentPosition>(pMethods[GET_CURRENT_POSITION])(pBuffer, &cursor, nullptr) < 0)
+    {
+        return false;
+    }
+
+    // The buffer has two halves. When the first one has been heard the engine fills it again while the second one is heard, and
+    // so on. What is decoded ends in the half which isn't being heard now, or in this one if the engine hasn't filled it yet
+    const uint8_t lastFilledFor = *reinterpret_cast<volatile uint8_t*>(channel + 0x66);
+    const int32_t decoded = *reinterpret_cast<volatile int32_t*>(channel + 0x60078);
+    const uint8_t half = static_cast<uint8_t>(cursor / HALF_BUFFER_SIZE);
+    const int32_t bufferMs = static_cast<int32_t>(HALF_BUFFER_SIZE / BYTES_PER_SAMPLE * 1000ull / frequency);
+    const int32_t offsetMs = static_cast<int32_t>(cursor % HALF_BUFFER_SIZE / BYTES_PER_SAMPLE * 1000ull / frequency);
+    if (half != lastFilledFor)
+    {
+        return false;  // it is doing it right now, it can't be said if it is already counted
+    }
+    positionMs = decoded - 2 * bufferMs + offsetMs;
+    return true;
+}
+
 int GetTimeUntilNextBuffer()
 {
     static constexpr uint32_t HALF_BUFFER_SIZE = 0x60000;

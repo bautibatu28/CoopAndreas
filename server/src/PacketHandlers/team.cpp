@@ -43,6 +43,12 @@ PACKET_HANDLER(ePacketType::TEAM_RACE, Packets::Team::Race* pRace, CNetworkPlaye
     RelayFromHost(*pRace, pNetworkPlayer);
 }
 
+PACKET_HANDLER(ePacketType::TEAM_AREA, Packets::Team::Area* pArea, CNetworkPlayer* pNetworkPlayer)
+{
+    pArea->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pArea, pNetworkPlayer);
+}
+
 PACKET_HANDLER(ePacketType::TEAM_ACTION, Packets::Team::Action* pAction, CNetworkPlayer* pNetworkPlayer)
 {
     pAction->senderPlayerid = pNetworkPlayer->m_playerId;

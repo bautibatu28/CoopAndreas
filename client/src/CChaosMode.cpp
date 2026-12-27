@@ -365,7 +365,7 @@ void CChaosMode::ProcessExplosion()
 {
     // they cover the whole screen, take the players away, or are a game which needs all the attention
     static constexpr int aLonely[] = {
-        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 144, 145, 146, 147, CChaosEffects::EFFECT_THREE_AT_ONCE};
+        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 144, 145, 146, 147, 150, CChaosEffects::EFFECT_THREE_AT_ONCE};
     static constexpr uint32_t LONG_MS = 12000;
     static constexpr int MAX_SHORT = 2;
     static constexpr int MAX_DEADLY = 2;

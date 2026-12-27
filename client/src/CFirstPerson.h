@@ -1,8 +1,8 @@
 #pragma once
 
 // First person view, it is switched with P. The camera of the game keeps working as usual, only the position is moved
-// to the eyes of the player just before the frame is rendered. On foot it works while walking and aiming, in vehicles it
-// replaces the bumper camera
+// to the eyes of the player just before the frame is rendered. On foot it works while walking and aiming. In vehicles it looks
+// from the seat: the head goes with the vehicle, the mouse and the keys to look to the sides turn it
 class CFirstPerson
 {
 public:
@@ -23,7 +23,11 @@ public:
 private:
     static void SetEnabled(bool isEnabled);
     static bool IsUsable(CCamera* pCamera);
+    static bool IsUsableInVehicle(CPlayerPed* pPed, eCamMode mode);
     static CVector FindEyes(CPlayerPed* pPed, const CVector& front);
+    static CVector FindEyesInVehicle(CPlayerPed* pPed);
+    static void ProcessLook(CPlayerPed* pPed);
+    static void TurnWithVehicle(CCamera* pCamera, CVehicle* pVehicle);
     static void TurnBody(CPlayerPed* pPed);
 
     static constexpr int TOGGLE_KEY = 'P';
@@ -37,4 +41,12 @@ private:
     static inline bool ms_bTurning = false;
     static inline bool ms_bWasInVehicle = false;
     static inline int ms_nSavedCarZoom = -1;
+
+    // in a vehicle, relative to it, radians
+    static inline float ms_fYaw = 0.0f;    // > 0 - to the left
+    static inline float ms_fPitch = 0.0f;  // > 0 - up
+    static inline float ms_fKeysYaw = 0.0f;
+    static inline uint32_t ms_nMouseAt = 0;
+    static inline uint32_t ms_nDizzyAt = 0;
+    static inline CVehicle* ms_pVehicle = nullptr;  // never read, only compared
 };
