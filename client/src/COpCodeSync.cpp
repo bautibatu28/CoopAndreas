@@ -41,6 +41,7 @@
 #include <CTaskSequenceSync.h>
 #include "CScriptGuard.h"
 #include "CAutoCoop.h"
+#include "CTeamPlay.h"
 #include <CNetworkAnimQueue.h>
 
 // Keep sorted!
@@ -725,6 +726,11 @@ void COpCodeSync::HandlePacket(const uint8_t* buffer, int bufferSize)
         return;
     }
 
+    if (CTeamPlay::ShouldIgnore(header.opcode))
+    {
+        return;
+    }
+
     for (int i = 0; i < NUM_SYNCED_PARAMS; i++)
     {
         scriptParamsBuffer[i] = OpcodeParameter();
@@ -1085,6 +1091,7 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
     lastProcessedScript = pScript;
 
     CAutoCoop::BeforeCommand(pScript);
+    CTeamPlay::BeforeCommand(pScript);
     bool isSkipped;
     unsigned char result = CScriptGuard::Run(pScript, handler, opcode, isSkipped);
     if (isSkipped)
@@ -1097,6 +1104,7 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
     }
 
     CAutoCoop::AfterCommand(pScript, opcode);
+    CTeamPlay::AfterCommand(pScript, opcode);
     BuildAndSendOpcode();
     return result;
 }

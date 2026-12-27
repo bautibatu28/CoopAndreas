@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "CModLog.h"
 #include "CNetworkPed.h"
 #include <CTaskSimpleCarSetPedOut.h>
 
@@ -362,6 +363,7 @@ void CUtil::WarpLocalPlayerOutOfVehicle(CVehicle* vehicle)
     if (!player || !player->m_nPedFlags.bInVehicle || player->m_pVehicle != vehicle)
         return;
 
+    CModLog::Note("desaparece el auto %d con este jugador adentro, lo bajo", vehicle->m_nModelIndex);
     CVector position = vehicle->GetPosition();
     plugin::Command<Commands::WARP_CHAR_FROM_CAR_TO_COORD>(CPools::GetPedRef(player), position.x, position.y, position.z + 0.5f);
 }

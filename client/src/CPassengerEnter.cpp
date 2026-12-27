@@ -100,7 +100,7 @@ void CPassengerEnter::Process()
     if (pPlayerPed == nullptr)
         return;
 
-    if (pPlayerPed->m_nPedFlags.bInVehicle)
+    if (pPlayerPed->m_nPedFlags.bInVehicle || pPlayerPed->m_pAttachedTo)
         return;
 
     if (CTimer::m_snTimeInMilliseconds / 1000 != CTimer::m_snPreviousTimeInMilliseconds / 1000)

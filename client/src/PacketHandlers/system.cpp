@@ -17,6 +17,7 @@
 #include <CChaosSync.h>
 #include <CModLog.h>
 #include <CAutoCoop.h>
+#include <CTeamPlay.h>
 #include <game_sa/CTagManager.h>
 
 PACKET_HANDLER(ePacketType::PLAYER_CONNECTED, Packets::System::PlayerConnected* pPlayerConnected)
@@ -116,6 +117,7 @@ PACKET_HANDLER(ePacketType::PLAYER_HANDSHAKE, Packets::System::PlayerHandshake* 
     CSkinSync::Reset();
     CChaosSync::Reset();
     CChaosMode::Reset();
+    CTeamPlay::Reset();
 
     CServerTime::Reset();
     CNetwork::m_bAuthenticated = true;
@@ -157,6 +159,7 @@ PACKET_HANDLER(ePacketType::PLAYER_ASSIGN_HOST, Packets::System::PlayerAssignHos
     lastHostId = pPlayerAssignHost->playerid;
     if (isHostChanged)
     {
+        CTeamPlay::OnHostChanged();
         CAutoCoop::OnHostChanged();
     }
 

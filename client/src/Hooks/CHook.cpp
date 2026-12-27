@@ -24,6 +24,8 @@
 #include "DamageHooks.h"
 #include "ShadowHooks.h"
 #include "CCarPedGenHooks.h"
+#include "CTaskGuard.h"
+#include "CFxGuard.h"
 #include "CCutsceneSkipVote.h"
 
 void CHook::Init()
@@ -46,6 +48,8 @@ void CHook::Init()
     CSkinSync::Init();
     CChaosSync::Init();
     CScriptGuard::Init();
+    CTaskGuard::Init();
+    CFxGuard::Init();
     SaveLoadHooks::InjectHooks();
     CRadarSync::InjectHooks();
     COnscreenTimerSync::InjectHooks();

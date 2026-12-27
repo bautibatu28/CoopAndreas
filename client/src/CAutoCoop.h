@@ -11,6 +11,7 @@ public:
     static void Toggle();
 
     static bool IsAutoScript(const CRunningScript* pScript);
+    static bool IsAutoMissionRunning();
 
     // the ones which the adapted missions send in their own way
     static bool IsAutoOnlyCommand(int opcode);

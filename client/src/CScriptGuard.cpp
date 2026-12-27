@@ -6,7 +6,6 @@
 #include "CModLog.h"
 #include "ScriptCommandTable.h"
 #include <Commands/CCustomCommandMgr.h>
-#include "FxManager_c.h"
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -321,23 +320,8 @@ static int __fastcall CPedPool__GetRef_Hook(const uintptr_t* pPool, SKIP_EDX, ui
 static int __fastcall CVehiclePool__GetRef_Hook(const uintptr_t* pPool, SKIP_EDX, uintptr_t vehicle)
 { return GetPoolRef(pPool, vehicle, 0xA18); }
 
-// Fx_c::DestroyEntityFx. When another game is loaded all the effects are deleted, but the list of the ones which belong to an
-// entity is left with the old pointers (it is an error of the original game)
-static void __fastcall FxSystem__Kill_Hook(FxSystem_c* This, SKIP_EDX)
-{
-    for (FxSystem_c* pSystem = g_fxMan.m_fxSystemList.GetHead(); pSystem; pSystem = g_fxMan.m_fxSystemList.GetNext(pSystem))
-    {
-        if (pSystem == This)
-        {
-            This->Kill();
-            return;
-        }
-    }
-}
-
 void CScriptGuard::Init()
 {
     patch::RedirectJump(0x4442D0, CPedPool__GetRef_Hook);
     patch::RedirectJump(0x424160, CVehiclePool__GetRef_Hook);
-    patch::RedirectCall(0x4A12A4, FxSystem__Kill_Hook);
 }

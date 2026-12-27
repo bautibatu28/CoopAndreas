@@ -366,7 +366,7 @@ bool CEmoteSync::IsAllowed()
 {
     CPlayerPed* pPed = FindPlayerPed(0);
     if (!IsOnFootAndAlive(pPed) || CPad::GetPad(0)->DisablePlayerControls != 0 || CCutsceneMgr::ms_running ||
-        CUtil::IsDucked(pPed))
+        CUtil::IsDucked(pPed) || pPed->m_pAttachedTo)
     {
         return false;
     }

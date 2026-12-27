@@ -41,7 +41,10 @@
 #include <CChaosSync.h>
 #include <CModLog.h>
 #include <CScriptGuard.h>
+#include <CTaskGuard.h>
+#include <CFxGuard.h>
 #include <CAutoCoop.h>
+#include <CTeamPlay.h>
 #include <UI/CEmoteMenu.h>
 #include <network/packets/scripts.h>
 
@@ -148,6 +151,8 @@ public:
 
                 unsigned int tickCount = GetTickCount();
 
+                CTaskGuard::Process();
+                CFxGuard::Process();
                 CPassengerEnter::Process();
 
                 CPlayerPed* localPlayer = FindPlayerPed(0);
@@ -247,6 +252,7 @@ public:
                 CSkinSync::Process();
                 CChaosSync::Process();
                 CAutoCoop::Process();
+                CTeamPlay::Process();
                 CChaosMode::Process();
                 CFirstPerson::Process();
 
@@ -271,6 +277,7 @@ public:
             else
             {
                 CChaosMode::Stop();
+                CTeamPlay::Stop();
                 if (CEmoteSync::IsActive())
                 {
                     // disconnected while dancing, give the control back
@@ -300,6 +307,7 @@ public:
 
             CIntoxication::Draw();
             CScriptGuard::Draw("el caos", CChaosMode::Draw);
+            CScriptGuard::Draw("el juego en equipo", CTeamPlay::Draw);
             CScriptGuard::Draw("el punto de la mision", CNetworkCheckpoint::Process);
             CScriptGuard::Draw("los nombres", CNetworkPlayerNameTag::Process);
             CChat::Draw();

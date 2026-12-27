@@ -92,6 +92,18 @@ bool CAutoCoop::IsAutoScript(const CRunningScript* pScript)
     return lastResult;
 }
 
+bool CAutoCoop::IsAutoMissionRunning()
+{
+    for (CRunningScript* pScript = CTheScripts::pActiveScripts; pScript; pScript = pScript->m_pNext)
+    {
+        if (pScript->m_bIsMission)
+        {
+            return IsAutoScript(pScript);
+        }
+    }
+    return false;
+}
+
 bool CAutoCoop::IsAutoOnlyCommand(int opcode)
 {
     switch (opcode)
