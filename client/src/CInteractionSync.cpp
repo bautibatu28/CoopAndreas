@@ -1,5 +1,9 @@
 #include "stdafx.h"
 #include "CInteractionSync.h"
+#include "CSound.h"
+#include "UI/CBigFont.h"
+#include "UI/CMenuIcons.h"
+#include "UI/CShapes.h"
 #include "CEmoteSync.h"
 #include "CServerTime.h"
 
@@ -288,52 +292,116 @@ bool CInteractionSync::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
     return true;
 }
 
+static int GetInteractionIcon(int interaction)
+{
+    switch (interaction)
+    {
+        case 1:
+            return ICON_KISS_1;
+        case 2:
+            return ICON_KISS_2;
+        case 3:
+            return ICON_KISS_3;
+        case 10:
+            return ICON_SHAKE;
+        case 11:
+            return ICON_FIST;
+        case 12:
+            return ICON_HIGH_FIVE;
+        case 13:
+            return ICON_HUG;
+        default:
+            return ICON_TOGETHER;
+    }
+}
+
 void CInteractionSync::Draw()
 {
-    std::vector<std::wstring> lines;
+    std::wstring text;
+    int icon = ICON_NONE;
+    uint32_t age = 100000;  // ms
     if (ms_incoming.active)
     {
-        lines.push_back(L"{ffc850}" + GetPlayerName(ms_incoming.playerid) + L" {ffffff}" +
-                        FindInteraction(ms_incoming.interaction)->question);
-        lines.push_back(L"{9aff9a}Y {ffffff}Aceptar    {ff9a9a}N {ffffff}Rechazar");
+        text = L"{ffc850}" + GetPlayerName(ms_incoming.playerid) + L" {ffffff}" + FindInteraction(ms_incoming.interaction)->question;
+        icon = GetInteractionIcon(ms_incoming.interaction);
     }
     else if (ms_outgoing.active)
     {
-        lines.push_back(L"{ffffff}Esperando a {ffc850}" + GetPlayerName(ms_outgoing.playerid) + L"{ffffff}...");
+        text = L"{ffffff}Esperando a {ffc850}" + GetPlayerName(ms_outgoing.playerid) + L"{ffffff}...";
+        icon = GetInteractionIcon(ms_outgoing.interaction);
     }
     else if (!ms_sNotice.empty() && GetTickCount() - ms_nNoticeAt < NOTICE_LIFETIME_MS)
     {
-        lines.push_back(ms_sNotice);
+        text = ms_sNotice;
     }
 
-    if (lines.empty() || CCutsceneMgr::ms_running)
+    // it jumps in when there is something else to say
+    static std::wstring lastText;
+    static uint32_t nShownAt = 0;
+    if (text != lastText)
+    {
+        lastText = text;
+        nShownAt = GetTickCount();
+        if (ms_incoming.active)
+        {
+            CSound::Play(SOUND_MENU_CHOOSE, 0.8f);
+        }
+    }
+    if (text.empty() || CCutsceneMgr::ms_running)
     {
         return;
     }
+    age = GetTickCount() - nShownAt;
 
-    int width = 0;
-    for (const std::wstring& line : lines)
+    using Shapes::FromHue;
+    const float unit = RsGlobal.maximumHeight / 1080.0f;
+    const float time = GetTickCount() % 600000 / 1000.0f;
+    const float enter = std::min(age / 220.0f, 1.0f);
+    const float hue = 0.93f + 0.02f * sinf(time * 2.0f);
+    const float lean = 14.0f * unit;
+    const float iconSpace = icon != ICON_NONE ? 84.0f * unit : 26.0f * unit;
+    const float textWidth = CBigFont::GetSegmentsWidth(BIG_FONT_NORMAL, text);
+    const float width = std::max(textWidth + iconSpace + 34.0f * unit, ms_incoming.active ? 470.0f * unit : 0.0f);
+    const float height = (ms_incoming.active ? 122.0f : 64.0f) * unit;
+    const float left = (RsGlobal.maximumWidth - width) * 0.5f;
+    const float top = RsGlobal.maximumHeight * 0.2f - (1.0f - enter) * (1.0f - enter) * 70.0f * unit;
+
+    Shapes::Leaning(left + 5.0f * unit, top + 6.0f * unit, width, height, lean, {0.0f, 0.0f, 0.0f, 0.4f * enter}, {0.0f, 0.0f, 0.0f, 0.4f * enter});
+    Shapes::Leaning(left, top, width, height, lean, FromHue(hue, 0.75f, 0.30f, 0.94f * enter), FromHue(hue - 0.2f, 0.7f, 0.18f, 0.94f * enter));
+    Shapes::Leaning(left, top, 8.0f * unit, height, lean, FromHue(hue, 0.7f, 1.0f, enter), FromHue(hue, 0.7f, 1.0f, enter));
+    if (ms_incoming.active)
     {
-        int lineWidth = 0;
-        for (const CTextSegment& segment : CDXFont::ParseColorSegments(line, 0))
-        {
-            lineWidth += CDXFont::GetTextWidth(segment.text + L".");  // the spaces at the end are not measured
-        }
-        width = std::max(width, lineWidth);
+        const float buttonTop = top + 68.0f * unit;
+        const float buttonHeight = 42.0f * unit;
+        Shapes::Leaning(left + width * 0.05f, buttonTop, width * 0.44f, buttonHeight, lean * 0.6f, {32.0f, 110.0f, 58.0f, enter}, {44.0f, 145.0f, 74.0f, enter});
+        Shapes::Leaning(left + width * 0.52f, buttonTop, width * 0.44f, buttonHeight, lean * 0.6f, {120.0f, 36.0f, 40.0f, enter}, {150.0f, 48.0f, 52.0f, enter});
     }
+    Shapes::Flush();
 
-    const int lineHeight = CDXFont::m_fFontSize + 6;
-    const int padding = CDXFont::m_fFontSize;
-    const int height = lineHeight * static_cast<int>(lines.size()) + padding;
-    const int x = (RsGlobal.maximumWidth - width) / 2 - padding;
-    const int y = RsGlobal.maximumHeight / 5;
+    const float textY = top + (ms_incoming.active ? 35.0f : 32.0f) * unit;
+    CMenuIcons::SParams params;
+    params.x = left + 48.0f * unit;
+    params.y = textY;
+    const float beat = fmodf(time * 1.15f, 1.0f);
+    params.size = 58.0f * unit * (0.6f + 0.4f * enter) * (1.0f + 0.14f * expf(-beat * 7.0f));
+    params.alpha = enter;
+    CMenuIcons::Draw(icon, params);
+    CMenuIcons::Flush();
 
-    CSprite2d::DrawRect(CRect(static_cast<float>(x), static_cast<float>(y),
-                            static_cast<float>(x + width + padding * 2), static_cast<float>(y + height)),
-        CRGBA(0, 0, 0, 170));
-    for (size_t i = 0; i < lines.size(); i++)
+    if (!CBigFont::Begin())
     {
-        CDXFont::Draw(x + padding, y + padding / 2 + lineHeight * static_cast<int>(i), lines[i],
-            D3DCOLOR_ARGB(255, 255, 255, 255));
+        return;
     }
+    CBigFont::DrawSegments(BIG_FONT_NORMAL, text, left + iconSpace, textY, enter);
+    if (ms_incoming.active)
+    {
+        SBigText button;
+        button.y = top + 89.0f * unit;
+        button.alpha = enter;
+        button.x = left + width * 0.27f + lean * 0.3f;
+        CBigFont::Draw(BIG_FONT_NORMAL, L"Y  Aceptar", button);
+        button.x = left + width * 0.74f + lean * 0.3f;
+        CBigFont::Draw(BIG_FONT_NORMAL, L"N  Rechazar", button);
+    }
+    CBigFont::End();
 }

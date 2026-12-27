@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CSkinSync.h"
+#include "CCustomSkins.h"
 #include "CEmoteSync.h"
 #include "CModLog.h"
 #include "SkinList.h"
@@ -75,6 +76,11 @@ static void __cdecl ConstructGeometryAndSkinArrays_Hook(RpHAnimHierarchy* pBones
 
 static bool IsValidSkin(int model)
 {
+    const int custom = CCustomSkins::FindByModel(model);
+    if (custom >= 0)
+    {
+        return !CCustomSkins::HasFailed(custom);
+    }
     return std::any_of(std::begin(aSkins), std::end(aSkins), [&](const SSkin& skin) { return skin.model == model; });
 }
 
@@ -151,7 +157,15 @@ static void UpdateModel(CPlayerPed* pPed, int model)
         return;
     }
 
-    if (model != MODEL_CJ && CStreaming::ms_aInfoForModel[model].m_nLoadState != LOADSTATE_LOADED)
+    const int custom = CCustomSkins::FindByModel(model);
+    if (custom >= 0)
+    {
+        if (!CCustomSkins::Load(custom))
+        {
+            return;
+        }
+    }
+    else if (model != MODEL_CJ && CStreaming::ms_aInfoForModel[model].m_nLoadState != LOADSTATE_LOADED)
     {
         RequestSkinModel(model);
         return;
@@ -174,8 +188,16 @@ void CSkinSync::Load()
     ms_bLoaded = true;
     if (FILE* file = fopen(SAVE_FILE_NAME, "r"))
     {
+        // the number of the pedestrian, or -1 and the hash of the name
         int skin = 0;
-        if (fscanf(file, "%d", &skin) == 1 && IsValidSkin(skin))
+        unsigned int hash = 0;
+        const int count = fscanf(file, "%d %u", &skin, &hash);
+        if (count == 2 && skin == -1)
+        {
+            const int custom = CCustomSkins::FindByHash(hash);
+            skin = custom >= 0 ? CCustomSkins::GetModel(custom) : MODEL_CJ;
+        }
+        if (count >= 1 && IsValidSkin(skin))
         {
             ms_nSkin = skin;
         }
@@ -187,7 +209,15 @@ void CSkinSync::Save()
 {
     if (FILE* file = fopen(SAVE_FILE_NAME, "w"))
     {
-        fprintf(file, "%d\n", ms_nSkin);
+        const int custom = CCustomSkins::FindByModel(ms_nSkin);
+        if (custom >= 0)
+        {
+            fprintf(file, "-1 %u\n", CCustomSkins::GetHash(custom));
+        }
+        else
+        {
+            fprintf(file, "%d\n", ms_nSkin);
+        }
         fclose(file);
     }
 }
@@ -196,6 +226,7 @@ void CSkinSync::Reset()
 {
     if (!ms_bLoaded)
     {
+        CCustomSkins::Find();
         Load();
     }
     ms_aRemotes.clear();
@@ -224,14 +255,41 @@ void CSkinSync::SetTemporary(int skin)
 void CSkinSync::Send()
 {
     Packets::Emotes::PlayerSkin packet{};
-    packet.skin = GetCurrent();
+    const int custom = CCustomSkins::FindByModel(GetCurrent());
+    packet.skin = custom >= 0 ? MODEL_CJ : GetCurrent();
+    packet.customSkin = custom >= 0 ? CCustomSkins::GetHash(custom) : 0;
     GetPacketFactory().Send(packet);
     ms_nLastSentAt = GetTickCount();
 }
 
+// he will be seen as CJ
+static void TellAboutMissingSkin(const Packets::Emotes::PlayerSkin& packet)
+{
+    static std::vector<std::pair<int, uint32_t>> aTold;
+    const std::pair<int, uint32_t> missing(static_cast<int>(packet.senderPlayerid.value.value()), packet.customSkin);
+    CNetworkPlayer* pNetworkPlayer = CNetworkPlayerManager::GetPlayer(packet.senderPlayerid.value);
+    if (!pNetworkPlayer || std::find(aTold.begin(), aTold.end(), missing) != aTold.end())
+    {
+        return;
+    }
+    aTold.push_back(missing);
+    CChat::AddMessage("{ffc850}" + pNetworkPlayer->GetName() +
+                      "{ffffff} tiene una skin que no ten\xC3\xA9" "s. Pedile los archivos de la carpeta CoopAndreas\\skins");
+}
+
 void CSkinSync::HandlePacket(const Packets::Emotes::PlayerSkin& packet)
 {
-    if (!IsValidSkin(packet.skin))
+    int skin = packet.skin;
+    if (packet.customSkin != 0)
+    {
+        const int custom = CCustomSkins::FindByHash(packet.customSkin);
+        if (custom < 0)
+        {
+            TellAboutMissingSkin(packet);
+        }
+        skin = custom >= 0 && !CCustomSkins::HasFailed(custom) ? CCustomSkins::GetModel(custom) : MODEL_CJ;
+    }
+    if (!IsValidSkin(skin))
     {
         return;
     }
@@ -240,14 +298,14 @@ void CSkinSync::HandlePacket(const Packets::Emotes::PlayerSkin& packet)
     {
         if (remote.playerid == packet.senderPlayerid.value)
         {
-            remote.skin = packet.skin;
+            remote.skin = skin;
             return;
         }
     }
 
     SRemote remote{};
     remote.playerid = packet.senderPlayerid.value;
-    remote.skin = packet.skin;
+    remote.skin = skin;
     ms_aRemotes.push_back(remote);
 }
 
@@ -255,6 +313,10 @@ void CSkinSync::Process()
 {
     uint32_t now = GetTickCount();
 
+    if (!IsValidSkin(ms_nSkin))
+    {
+        Select(MODEL_CJ);  // its file is wrong
+    }
     int skin = GetCurrent();
     UpdateModel(FindPlayerPed(0), skin);
 

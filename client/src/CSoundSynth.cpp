@@ -357,20 +357,41 @@ static std::vector<int16_t> MakeHangUp()
     return track.Finish(0.4f);
 }
 
-static std::vector<int16_t> MakeFall()
+static std::vector<int16_t> MakeMenuOpen()
 {
-    CTrack track(2.2f);
-    SNoteShape whistle = Tone(WAVE_SINE, 1750.0f, 420.0f, -0.35f, 0.4f);
-    whistle.attack = 0.5f;
-    whistle.vibrato = 0.008f;
-    whistle.vibratoSpeed = 11.0f;
-    track.Add(0.0f, 2.2f, whistle);
-    SNoteShape engine = Tone(WAVE_SAW, 340.0f, 130.0f, -0.4f, 0.25f, 1100.0f);
-    engine.attack = 0.7f;
-    engine.vibrato = 0.03f;
-    engine.vibratoSpeed = 23.0f;
-    track.Add(0.0f, 2.2f, engine);
+    CTrack track(0.45f);
+    track.Add(0.0f, 0.16f, Tone(WAVE_NOISE, 440.0f, 440.0f, 9.0f, 0.22f, 3800.0f));
+    track.Add(0.0f, 0.10f, Tone(WAVE_TRIANGLE, 392.0f, 523.0f, 16.0f, 0.5f));
+    track.Add(0.06f, 0.16f, Tone(WAVE_TRIANGLE, 659.0f, 784.0f, 14.0f, 0.5f));
+    track.AddEcho(0.12f);
+    return track.Finish(0.5f);
+}
+
+static std::vector<int16_t> MakeMenuClose()
+{
+    CTrack track(0.4f);
+    track.Add(0.0f, 0.10f, Tone(WAVE_TRIANGLE, 659.0f, 523.0f, 16.0f, 0.5f));
+    track.Add(0.06f, 0.14f, Tone(WAVE_TRIANGLE, 440.0f, 294.0f, 16.0f, 0.5f));
     track.AddEcho(0.1f);
+    return track.Finish(0.42f);
+}
+
+static std::vector<int16_t> MakeMenuMove()
+{
+    CTrack track(0.2f);
+    track.Add(0.0f, 0.05f, Tone(WAVE_SINE, 900.0f, 1300.0f, 45.0f, 0.7f));
+    track.Add(0.0f, 0.02f, Tone(WAVE_NOISE, 440.0f, 440.0f, 160.0f, 0.3f, 6000.0f));
+    track.AddEcho(0.08f);
+    return track.Finish(0.45f);
+}
+
+static std::vector<int16_t> MakeMenuChoose()
+{
+    CTrack track(0.6f);
+    track.Add(0.0f, 0.09f, Tone(WAVE_SINE, 420.0f, 1000.0f, 14.0f, 0.7f));
+    track.Add(0.05f, 0.18f, Tone(WAVE_TRIANGLE, 1047.0f, 1047.0f, 12.0f, 0.4f));
+    track.Add(0.11f, 0.30f, Tone(WAVE_TRIANGLE, 1568.0f, 1568.0f, 10.0f, 0.4f));
+    track.AddEcho(0.14f);
     return track.Finish(0.6f);
 }
 
@@ -414,8 +435,14 @@ std::vector<int16_t> CSoundSynth::Make(eSound sound)
             return MakeRing();
         case SOUND_HANG_UP:
             return MakeHangUp();
-        case SOUND_FALL:
-            return MakeFall();
+        case SOUND_MENU_OPEN:
+            return MakeMenuOpen();
+        case SOUND_MENU_CLOSE:
+            return MakeMenuClose();
+        case SOUND_MENU_MOVE:
+            return MakeMenuMove();
+        case SOUND_MENU_CHOOSE:
+            return MakeMenuChoose();
         default:
             return {};
     }

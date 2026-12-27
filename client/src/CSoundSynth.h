@@ -24,7 +24,10 @@ enum eSound
     SOUND_CLICK,
     SOUND_RING,       // the phone
     SOUND_HANG_UP,
-    SOUND_FALL,       // a bomb or a plane is coming down
+    SOUND_MENU_OPEN,
+    SOUND_MENU_CLOSE,
+    SOUND_MENU_MOVE,    // another page, or another skin
+    SOUND_MENU_CHOOSE,
     SOUND_COUNT
 };
 

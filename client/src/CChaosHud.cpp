@@ -2,7 +2,9 @@
 #include "CChaosHud.h"
 #include "CRainbowHud.h"
 #include "CSound.h"
+#include "CChaosFiles.h"
 #include "UI/CBigFont.h"
+#include "UI/CMenuIcons.h"
 #include "UI/CShapes.h"
 #include <deque>
 
@@ -31,6 +33,7 @@ struct SAnnouncement
     float shownAt = -1.0f;
     float hold = 2.3f;
     bool isWarning = false;  // it stays until the explosion
+    int effect = 0;          // whose icon is over it
 };
 
 struct SShownCard
@@ -152,6 +155,71 @@ static eMood GetMood(const SChaosEffect& effect)
     return std::find(std::begin(aGood), std::end(aGood), effect.id) != std::end(aGood) ? MOOD_GOOD : MOOD_FUNNY;
 }
 
+static int GetIcon(const SChaosEffect& effect)
+{
+    static constexpr int aVehicles[] = {11, 12, 13, 14, 16, 17, 18, 19, 28, 56, 100, 105, 108};
+    switch (effect.group)
+    {
+        case CHAOS_GROUP_GRAVITY:
+            return ICON_CHAOS_GRAVITY;
+        case CHAOS_GROUP_TIME:
+            return ICON_CHAOS_TIME;
+        case CHAOS_GROUP_CONTROLS:
+            return effect.id == 29 ? ICON_DANCE_4A : ICON_CHAOS_CONTROLS;
+        case CHAOS_GROUP_SKIN:
+            return ICON_SKINS;
+        case CHAOS_GROUP_SIZE:
+            return ICON_CHAOS_SIZE;
+        case CHAOS_GROUP_CAMERA:
+            return ICON_CHAOS_CAMERA;
+        case CHAOS_GROUP_SCREEN:
+            return ICON_CHAOS_SCREEN;
+        case CHAOS_GROUP_VEHICLES:
+        case CHAOS_GROUP_VEHICLE_LOOK:
+            return ICON_CHAOS_VEHICLES;
+        case CHAOS_GROUP_PEDS:
+            return ICON_PEDS;
+        case CHAOS_GROUP_PLACE:
+            return ICON_CHAOS_PLACE;
+        case CHAOS_GROUP_SKY:
+            return ICON_CHAOS_SKY;
+        case CHAOS_GROUP_CALL:
+            return ICON_CHAOS_CALL;
+        default:
+            break;
+    }
+    if (std::find(std::begin(aVehicles), std::end(aVehicles), effect.id) != std::end(aVehicles))
+    {
+        return ICON_CHAOS_VEHICLES;
+    }
+    if (effect.id == 31)
+    {
+        return ICON_BEER;
+    }
+    return effect.isDeadly ? ICON_CHAOS_DEADLY : GetMood(effect) == MOOD_GOOD ? ICON_CHAOS_GOOD : ICON_CHAOS_RANDOM;
+}
+
+static void DrawEffectIcon(const SChaosEffect& effect, float x, float y, float size, float angle, float alpha)
+{
+    CMenuIcons::SParams params;
+    params.x = x;
+    params.y = y;
+    params.size = size;
+    params.angle = angle;
+    params.alpha = alpha;
+    // the pictures which chase the players are their own icon
+    RwRaster* pPicture = effect.id == 148 || effect.id == 149
+                             ? CChaosFiles::GetPicture(effect.id == 148 ? FILE_NEXTBOT_RACCA : FILE_NEXTBOT_PUNAL, 40.0f)
+                             : nullptr;
+    if (pPicture)
+    {
+        params.size *= 0.9f;
+        CMenuIcons::DrawPicture(pPicture, params);
+        return;
+    }
+    CMenuIcons::Draw(GetIcon(effect), params);
+}
+
 static void AddAnnouncement(const std::wstring& text, ePalette palette, float hold, bool isWarning = false)
 {
     SAnnouncement announcement;
@@ -223,6 +291,7 @@ void CChaosHud::OnStart(const SChaosEffect& effect)
     const float now = GetTime();
     const eMood mood = GetMood(effect);
     AddAnnouncement(effect.name, mood == MOOD_BAD ? PALETTE_FIRE : mood == MOOD_GOOD ? PALETTE_FRESH : PALETTE_RAINBOW, 2.3f);
+    aAnnouncements.back().effect = effect.id;
     Glow(GetHue(effect), 0.42f);
     AddParticles(26, 1.0f);
     Shake(mood == MOOD_BAD ? 0.45f : 0.25f);
@@ -375,6 +444,27 @@ static void DrawAnnouncements(const CChaosHud::SView& view, float now)
         params.green = 225;
         params.blue = 70;
         CBigFont::Draw(BIG_FONT_TITLE, std::to_wstring(static_cast<int>(left) + 1), params);
+    }
+}
+
+static void DrawAnnouncementIcon(const CChaosHud::SView& view, float now)
+{
+    if (aAnnouncements.empty() || aAnnouncements.front().effect == 0 || aAnnouncements.front().shownAt < 0.0f)
+    {
+        return;
+    }
+    const SAnnouncement& announcement = aAnnouncements.front();
+    const SChaosEffect* pEffect = CChaosEffects::Find(announcement.effect);
+    const float time = now - announcement.shownAt;
+    const float hold = aAnnouncements.size() > 1 ? std::min(announcement.hold, 0.62f) : announcement.hold;
+    const float leaving = GetPart(time - hold, 0.28f);
+    const float unit = GetUnit();
+    if (pEffect)
+    {
+        const float y = RsGlobal.maximumHeight * (view.vote.isOpen ? 0.36f : 0.25f) - CBigFont::GetHeight(BIG_FONT_TITLE) * 0.5f - 50.0f * unit;
+        const float enter = GetPart(time, 0.4f);
+        DrawEffectIcon(*pEffect, RsGlobal.maximumWidth * 0.5f, y - 60.0f * unit * leaving + 5.0f * unit * sinf(time * 5.0f),
+            112.0f * unit * EaseOutBack(enter), (1.0f - enter) * -2.2f + 0.10f * sinf(time * 3.2f), 1.0f - leaving);
     }
 }
 
@@ -535,7 +625,7 @@ static SCardLayout GetPlace(const SShownCard& state, float now)
     place.height = fCardHeight;
     place.nameWidth = CBigFont::GetWidth(BIG_FONT_NORMAL, effect.name);
     place.seconds = effect.durationMs != 0 ? static_cast<int>((state.card.lifetime - std::min(state.card.elapsed, state.card.lifetime) + 999) / 1000) : 0;
-    place.width = place.nameWidth + (place.seconds > 0 ? 110.0f : 56.0f) * unit;
+    place.width = place.nameWidth + (place.seconds > 0 ? 154.0f : 100.0f) * unit;
 
     const float entering = EaseOutBack(GetPart(now - state.enteredAt, 0.45f));
     const float leaving = state.leftAt >= 0.0f ? EaseIn(GetPart(now - state.leftAt, 0.32f)) : 0.0f;
@@ -596,6 +686,16 @@ static void DrawCardShapes(const SShownCard& state, float now)
     }
 }
 
+static void DrawCardIcon(const SShownCard& state, float now)
+{
+    const float unit = GetUnit();
+    const SChaosEffect& effect = *CChaosEffects::Find(state.card.effect);
+    const SCardLayout place = GetPlace(state, now);
+    const float enter = GetPart(now - state.enteredAt, 0.6f);
+    DrawEffectIcon(effect, place.left + 43.0f * unit, place.top + place.height * 0.5f - 2.0f * unit, std::min(place.height * 0.92f, 50.0f * unit),
+        (1.0f - EaseOutBack(enter)) * 3.0f + 0.08f * sinf(now * 3.0f + effect.id), place.alpha);
+}
+
 static void DrawCardTexts(const SShownCard& state, float now)
 {
     const float unit = GetUnit();
@@ -603,7 +703,7 @@ static void DrawCardTexts(const SShownCard& state, float now)
     const SCardLayout place = GetPlace(state, now);
 
     SBigText params;
-    params.x = place.left + 30.0f * unit + place.nameWidth * 0.5f;
+    params.x = place.left + 74.0f * unit + place.nameWidth * 0.5f;
     params.y = place.top + place.height * 0.5f - 2.0f * unit;
     params.alpha = place.alpha;
     CBigFont::Draw(BIG_FONT_NORMAL, effect.name, params);
@@ -660,7 +760,7 @@ static float GetVoteWidth(const CChaosHud::SVote& vote)
     {
         if (const SChaosEffect* pEffect = CChaosEffects::Find(option))
         {
-            width = std::max(width, CBigFont::GetWidth(BIG_FONT_NORMAL, pEffect->name) + 170.0f * unit);
+            width = std::max(width, CBigFont::GetWidth(BIG_FONT_NORMAL, pEffect->name) + 212.0f * unit);
         }
     }
     return width;
@@ -732,7 +832,7 @@ static void DrawVote(const CChaosHud::SVote& vote, float now, float step, bool i
 
         const std::wstring name = pEffect ? pEffect->name : L"?";
         params.scale = 1.0f;
-            params.x = left + 76.0f * unit + CBigFont::GetWidth(BIG_FONT_NORMAL, name) * 0.5f;
+        params.x = left + 116.0f * unit + CBigFont::GetWidth(BIG_FONT_NORMAL, name) * 0.5f;
         CBigFont::Draw(BIG_FONT_NORMAL, name, params);
         if (vote.votes[i] > 0)
         {
@@ -815,6 +915,23 @@ void CChaosHud::Announce(const std::wstring& text)
 bool CChaosHud::IsBusy()
 { return !aAnnouncements.empty() || !aCards.empty() || !aParticles.empty(); }
 
+static void DrawVoteIcons(const CChaosHud::SVote& vote, float now)
+{
+    const float unit = GetUnit();
+    const float height = CBigFont::GetHeight(BIG_FONT_NORMAL) + 15.0f * unit;
+    const float titleHeight = CBigFont::GetHeight(BIG_FONT_MEDIUM) + 8.0f * unit;
+    const float width = GetVoteWidth(vote);
+    for (int i = 0; i < CChaosHud::OPTION_COUNT; i++)
+    {
+        if (const SChaosEffect* pEffect = CChaosEffects::Find(vote.options[i]))
+        {
+            const float left = (RsGlobal.maximumWidth - width) * 0.5f + GetVoteOffset(i, now);
+            const float top = 26.0f * unit + titleHeight + (height + 8.0f * unit) * i;
+            DrawEffectIcon(*pEffect, left + 88.0f * unit, top + height * 0.5f, height * 0.88f, 0.10f * sinf(now * 3.4f + i), 1.0f);
+        }
+    }
+}
+
 void CChaosHud::Draw(const SView& view)
 {
     if (!CBigFont::IsReady())
@@ -855,6 +972,17 @@ void CChaosHud::Draw(const SView& view)
             {255.0f, 235.0f, 190.0f, 0.6f * flash * flash});
     }
     Shapes::Flush();
+
+    for (const SShownCard& state : aCards)
+    {
+        DrawCardIcon(state, now);
+    }
+    if (isVoteSeen)
+    {
+        DrawVoteIcons(lastVote, now);
+    }
+    DrawAnnouncementIcon(view, now);
+    CMenuIcons::Flush();
 
     if (!CBigFont::Begin())
     {

@@ -152,13 +152,14 @@ static void DrawRadarRing(float centreX, float centreY, float radiusX, float rad
     Shapes::Flush();
 }
 
-// the last one of the four parts of the ring: the lower right one. Its rectangle goes from the corner to the centre
+// the last one of the four parts of the ring: the lower right one. Its rectangle goes from the corner to the centre, and what
+// the SDK calls `bottom` is the first height, the one of the centre
 static void __fastcall RadarDisc_Draw_Hook(CSprite2d* This, SKIP_EDX, const CRect& rect, const CRGBA& color)
 {
     reinterpret_cast<void(__thiscall*)(CSprite2d*, const CRect&, const CRGBA&)>(RadarDisc_Draw_ptr)(This, rect, color);
     if (fPower > 0.0f)
     {
-        DrawRadarRing(rect.right, rect.top, fabsf(rect.left - rect.right), fabsf(rect.bottom - rect.top));
+        DrawRadarRing(rect.right, rect.bottom, fabsf(rect.left - rect.right), fabsf(rect.bottom - rect.top));
     }
 }
 

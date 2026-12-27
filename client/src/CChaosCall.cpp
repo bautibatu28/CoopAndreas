@@ -212,7 +212,6 @@ static void SendPlane(CPlayerPed* pPed)
     plane.createdAt = GetTickCount();
     pVehicle->m_vecMoveSpeed = CVector(direction.x * plane.speed, direction.y * plane.speed, direction.z * plane.speed);
     aPlanes.push_back(plane);
-    CSound::Play(SOUND_FALL, 0.8f, GetRandom(0.8f, 1.1f));
 }
 
 static void ProcessPlanes()
@@ -301,7 +300,6 @@ static void ProcessRaid()
         bomb.position = GetGround(position);
         bomb.fallsAt = now + 900;
         aBombs.push_back(bomb);
-        CSound::Play(SOUND_FALL, 0.25f, 2.2f);
     }
 }
 

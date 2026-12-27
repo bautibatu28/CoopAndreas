@@ -51,6 +51,8 @@ class PlayerSkin : public Packet
 public:
     SenderPlayerId senderPlayerid{};
     int32_t skin = 0;
+    // not 0 - one of the skins which aren't in the game, by the hash of its name
+    uint32_t customSkin = 0;
 
 private:
     template <typename Stream>
@@ -58,6 +60,16 @@ private:
     {
         serialize_object(stream, senderPlayerid);
         serialize_int(stream, skin, 0, EmoteShared::MAX_SKIN);
+        bool isCustom = customSkin != 0;
+        serialize_bool(stream, isCustom);
+        if (isCustom)
+        {
+            serialize_uint32(stream, customSkin);
+        }
+        else
+        {
+            customSkin = 0;  // the same object is used for all the packets that come
+        }
         return true;
     }
 };
