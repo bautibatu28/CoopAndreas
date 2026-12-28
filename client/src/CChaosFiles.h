@@ -32,6 +32,16 @@ enum eChaosFile
     FILE_LOSER,       // somebody has lost
     FILE_HOLD_MUSIC,
     FILE_SAUCER,      // it is heard while it is near
+    FILE_BEAST_SPEAKS,
+    FILE_BEAST_GRUNT,
+    FILE_BEAST_GRUNT_2,
+    FILE_BEAST_HIT,
+    FILE_BEAST_FALLS,
+    FILE_BEAST_ROARS,
+    FILE_BEAST_FAR,   // it is heard before he is seen
+    FILE_COOK_FIRST,
+    FILE_COOK_LAST = FILE_COOK_FIRST + 7,
+    FILE_TOLD_YOU,    // somebody who already knew it
     FILE_COUNT
 };
 

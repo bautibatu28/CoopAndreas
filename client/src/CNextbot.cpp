@@ -9,6 +9,7 @@
 #include "CChaosHud.h"
 #include "CChaosStrike.h"
 #include "CChaosTools.h"
+#include "CMountain.h"
 #include "CServerTime.h"
 #include "CSound.h"
 #include <deque>
@@ -464,6 +465,7 @@ static void CCoronas__Render_Hook()
     CChaosStrike::DrawInWorld();
     CChaosCall::DrawInWorld();
     CChaosAbduction::DrawInWorld();
+    CMountain::DrawInWorld();
     C3dShapes::Flush();
 }
 

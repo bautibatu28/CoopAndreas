@@ -12,6 +12,7 @@
 #include "CModLog.h"
 #include "CSkinSync.h"
 #include "CSound.h"
+#include "CVenues.h"
 #include "CWallet.h"
 #include "UI/CBigFont.h"
 #include "UI/CShapes.h"
@@ -329,6 +330,17 @@ static void ProcessCallFromSpace()
     }
 }
 
+// a model from the folder of the chaos mode, < 0 - whoever plays hasn't got it
+static int GetShip()
+{
+    static int nShip = -2;
+    if (nShip == -2)
+    {
+        nShip = CVenues::LoadModel(L"caos", L"nave");
+    }
+    return nShip;
+}
+
 static CVector GetSaucerPlace(const CVector& anchor)
 {
     const float come = Smooth(GetPart(SAUCER_AT, BEAM_AT - SAUCER_AT - 500));
@@ -358,6 +370,29 @@ static void ProcessHum()
     if (nHum > 0 && anchor != aAnchors.end())
     {
         CChaosActors::PlaceSound(nHum, GetSaucerPlace(anchor->second), 190.0f, 0.9f);
+    }
+}
+
+// the model has to be asked for before the world is drawn
+static void ShowShips()
+{
+    if (!bActive || current.elapsed < SAUCER_AT || current.elapsed >= LAB_AT || GetShip() < 0)
+    {
+        return;
+    }
+    std::vector<CVector> aPlaces;
+    for (const auto& anchor : aAnchors)
+    {
+        const CVector place = GetSaucerPlace(anchor.second);
+        if (std::any_of(aPlaces.begin(), aPlaces.end(), [&](const CVector& other) { return GetDistance(other, place) < SAUCER_RADIUS * 1.6f; }))
+        {
+            continue;
+        }
+        aPlaces.push_back(place);
+        CMatrix matrix;
+        matrix.SetRotateZ(GetClock() * 0.9f);
+        matrix.pos = place;
+        CVenues::ShowModel(GetShip(), matrix, 1.0f);
     }
 }
 
@@ -526,7 +561,10 @@ void CChaosAbduction::DrawInWorld()
             {
                 aSaucers.push_back(place);
                 const float tilt = 0.10f * (1.0f - Smooth(GetPart(SAUCER_AT, BEAM_AT - SAUCER_AT))) + 0.02f;
-                C3dShapes::AddSaucer(place, SAUCER_RADIUS, time * 0.9f, tilt, power, time);
+                if (GetShip() < 0)
+                {
+                    C3dShapes::AddSaucer(place, SAUCER_RADIUS, time * 0.9f, tilt, power, time);
+                }
                 CCoronas::RegisterCorona(CORONA_ID + anchor.first % 64, nullptr, 90, 255, 140, static_cast<unsigned char>(120.0f + 100.0f * light),
                     CVector(place.x, place.y, place.z - SAUCER_RADIUS * 0.2f), 5.0f + 5.0f * light, 450.0f, CORONATYPE_SHINYSTAR, FLARETYPE_NONE, false, false, 0,
                     0.0f, false, 1.5f, 0, 255.0f, false, false);

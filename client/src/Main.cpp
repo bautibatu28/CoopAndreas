@@ -1,4 +1,8 @@
-﻿#include "CLocalPlayer.h"
+﻿#include "CBakery.h"
+#include "CMountain.h"
+#include "CScenery.h"
+#include "CVenues.h"
+#include "CLocalPlayer.h"
 #include "CNetworkPlayerManager.h"
 #include "CPacketBuffer.h"
 #include "CServerTime.h"
@@ -113,6 +117,9 @@ public:
         };
         Events::gameProcessEvent += []
         {
+            CVenues::Process();  // before whoever wants to show something
+            CBakery::Process();
+            CScenery::Process();
             CNetworkAnimQueue::Process();
             CEntryExitTransitionSync::Process();
             CDiscordRPCMgr::Update();
@@ -265,6 +272,7 @@ public:
                 CWallet::Process();
                 CAutosave::Process();
                 CChaosMode::Process();
+                CMountain::Process();
                 CFirstPerson::Process();
 
                 static uint32_t crashHotkeyPressedAt = 0;
@@ -288,6 +296,7 @@ public:
             else
             {
                 CChaosMode::Stop();
+                CMountain::Reset();
                 CTeamPlay::Stop();
                 if (CEmoteSync::IsActive())
                 {
@@ -322,6 +331,7 @@ public:
             CScriptGuard::Draw("el juego en equipo", CTeamPlay::Draw);
             CScriptGuard::Draw("el punto de la mision", CNetworkCheckpoint::Process);
             CScriptGuard::Draw("los nombres", CNetworkPlayerNameTag::Process);
+            CScriptGuard::Draw("los que estan parados", CScenery::Draw);
             CChat::Draw();
             CChat::DrawInput();
             CEmoteMenu::Draw();

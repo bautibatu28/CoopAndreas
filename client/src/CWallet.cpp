@@ -1,5 +1,9 @@
 #include "stdafx.h"
 #include "CWallet.h"
+#include "CBakery.h"
+#include "CLocalPeds.h"
+#include "CMountain.h"
+#include "CScenery.h"
 #include "CModLog.h"
 
 static_assert(AccountShared::STAT_COUNT == 19, "the server writes all of them");
@@ -16,6 +20,12 @@ static bool bHasRestarted = false;
 // CGame::InitialiseWhenRestarting: a new game or a saved one
 static void __cdecl InitialiseWhenRestarting_Hook()
 {
+    // whoever they have made is thrown away by the game
+    CLocalPeds::Reset();
+    CScenery::Reset();
+    CBakery::Reset();
+    CMountain::HandleRestart();
+
     bRestarting = true;
     reinterpret_cast<void(__cdecl*)()>(InitialiseWhenRestarting_ptr)();
     bRestarting = false;

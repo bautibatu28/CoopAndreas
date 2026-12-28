@@ -12,6 +12,7 @@ public:
 
     static void HandlePacket(const Packets::Chaos::ChaosActor& packet);
     static void Process();
+    static CPed* Find(int actor);  // null - there isn't any here
     static void Reset();
     static void Draw();  // what the closest one is saying
 

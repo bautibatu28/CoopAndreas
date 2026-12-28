@@ -35,6 +35,7 @@ struct SCustomSkin
 
 static std::vector<SCustomSkin> aCustomSkins;  // the last ones aren't shown in the menu
 static int nHidden = 0;
+static int nAliens = 0;  // the first ones of the hidden ones
 
 static std::wstring GetFolder(const wchar_t* folderName)
 {
@@ -128,6 +129,10 @@ void CCustomSkins::Find()
     const size_t visible = aCustomSkins.size();
     // the ones of the laboratory
     AddFolder(GetFolder(L"caos"), L"alien*.dff", MAX_HIDDEN);
+    nAliens = static_cast<int>(aCustomSkins.size() - visible);
+    // and whoever lives on the mountain
+    AddFolder(GetFolder(L"caos"), L"bigfoot.dff", 1);
+    AddFolder(GetFolder(L"caos"), L"yeti.dff", 1);
     nHidden = static_cast<int>(aCustomSkins.size() - visible);
 
     int model = LAST_MODEL;
@@ -140,6 +145,7 @@ void CCustomSkins::Find()
         if (model < FIRST_MODEL)
         {
             nHidden = std::max(nHidden - static_cast<int>(aCustomSkins.size() - i), 0);
+            nAliens = std::min(nAliens, nHidden);
             aCustomSkins.resize(i);
             break;
         }
@@ -148,14 +154,26 @@ void CCustomSkins::Find()
         std::replace(skin.name.begin(), skin.name.end(), L'_', L' ');
         skin.name[0] = static_cast<wchar_t>(skin.name[0] >= L'a' && skin.name[0] <= L'z' ? skin.name[0] - 32 : skin.name[0]);
     }
-    CModLog::Write("Skins propias: %d, aliens: %d", GetCount(), nHidden);
+    CModLog::Write("Skins propias: %d, aliens: %d, otros: %d", GetCount(), nAliens, nHidden - nAliens);
 }
 
 int CCustomSkins::GetCount()
 { return static_cast<int>(aCustomSkins.size()) - nHidden; }
 
 int CCustomSkins::GetAlien(int variant)
-{ return nHidden > 0 ? GetCount() + variant % nHidden : -1; }
+{ return nAliens > 0 ? GetCount() + variant % nAliens : -1; }
+
+int CCustomSkins::FindHidden(const wchar_t* name)
+{
+    for (int i = GetCount() + nAliens; i < static_cast<int>(aCustomSkins.size()); i++)
+    {
+        if (_wcsicmp(aCustomSkins[i].name.c_str(), name) == 0)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
 
 const std::wstring& CCustomSkins::GetName(int index)
 { return aCustomSkins[index].name; }

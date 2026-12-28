@@ -52,4 +52,7 @@ void CrashfixHooks::InjectHooks()
 {
     patch::RedirectJump(0x6E3D10, CVehicleAnimGroup__ComputeAnimDoorOffsets_Hook);
     patch::RedirectJump(0x4D4610, CAnimManager__BlendAnimation_Hook);
+
+    // CBoat::PreRender: with the invisible cars cheat it draws the radar of some boats while there is no camera
+    patch::SetUChar(0x6F14C1, 0xEB);
 }

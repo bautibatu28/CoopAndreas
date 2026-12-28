@@ -14,6 +14,7 @@ public:
     static void Find();  // reads the names, only once
 
     static int GetCount();  // without the aliens
+    static int FindHidden(const wchar_t* name);  // the others of that folder. -1 - there is none
     static int GetAlien(int variant);  // from CoopAndreas\caos, -1 - there is none
     static const std::wstring& GetName(int index);
     static int GetModel(int index);

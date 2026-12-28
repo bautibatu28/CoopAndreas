@@ -17,6 +17,8 @@
 #include "../CScriptGuard.h"
 #include "../CCheatGuard.h"
 #include "../CWallet.h"
+#include "../CVenues.h"
+#include "../CBakery.h"
 #include "../CRainbomizerFix.h"
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
@@ -51,6 +53,8 @@ void CHook::Init()
     CChaosSync::Init();
     CScriptGuard::Init();
     CWallet::Init();
+    CVenues::Init();
+    CBakery::Init();
     CCheatGuard::Init();
     CTaskGuard::Init();
     CFxGuard::Init();

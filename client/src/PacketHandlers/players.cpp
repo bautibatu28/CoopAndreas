@@ -1,3 +1,4 @@
+#include "CMountain.h"
 #include "network/packets/players.h"
 #include "network/packet_types.h"
 #include "stdafx.h"
@@ -231,6 +232,11 @@ PACKET_HANDLER(ePacketType::ADD_PROJECTILE, Packets::Players::AddProjectile* pAd
     {
         CAimSync::ApplyLocalContext();
     }
+}
+
+PACKET_HANDLER(ePacketType::STORY_STATE, Packets::Story::StoryState* pStoryState)
+{
+    CMountain::HandlePacket(*pStoryState);
 }
 
 PACKET_HANDLER(ePacketType::PLAYER_ACCOUNT, Packets::Players::PlayerAccount* pPlayerAccount)

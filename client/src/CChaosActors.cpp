@@ -134,9 +134,9 @@ static void Speak(SActor& actor, CPed* pPed)
     CChaosActors::PlaceSound(actor.clip, pPed->GetPosition(), VOICE_DISTANCE, 1.0f);
 }
 
-static void DressAsAlien(const SActor& actor, CPed* pPed)
+static void Dress(const SActor& actor, CPed* pPed)
 {
-    const int skin = CCustomSkins::GetAlien(actor.variant);
+    const int skin = actor.actor == ACTOR_BEAST ? CCustomSkins::FindHidden(L"bigfoot") : CCustomSkins::GetAlien(actor.variant);
     if (skin < 0 || CCustomSkins::HasFailed(skin) || pPed->m_nModelIndex == CCustomSkins::GetModel(skin) || !pPed->m_pRwObject ||
         IsInVehicle(pPed) || !CCustomSkins::Load(skin))
     {
@@ -152,6 +152,19 @@ static void DressAsAlien(const SActor& actor, CPed* pPed)
     pPed->m_nModelIndex = static_cast<unsigned short>(-1);
     pPed->SetModelIndex(CCustomSkins::GetModel(skin));
     pPed->m_nAnimGroup = animGroup;
+}
+
+CPed* CChaosActors::Find(int actorType)
+{
+    for (const SActor& actor : aActors)
+    {
+        CNetworkPed* pNetworkPed = actor.actor == actorType ? CNetworkPedManager::GetPed(actor.pedid) : nullptr;
+        if (pNetworkPed && pNetworkPed->m_pPed && pNetworkPed->m_pPed->m_matrix)
+        {
+            return pNetworkPed->m_pPed;
+        }
+    }
+    return nullptr;
 }
 
 void CChaosActors::Process()
@@ -183,9 +196,9 @@ void CChaosActors::Process()
             {
                 Speak(actor, pPed);
             }
-            else if (actor.actor == ACTOR_ALIEN)
+            else
             {
-                DressAsAlien(actor, pPed);
+                Dress(actor, pPed);
             }
         }
         i++;

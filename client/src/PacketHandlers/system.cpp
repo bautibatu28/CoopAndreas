@@ -14,6 +14,7 @@
 #include <CInteractionSync.h>
 #include <CSkinSync.h>
 #include <CChaosMode.h>
+#include "CMountain.h"
 #include <CWallet.h>
 #include <CChaosSync.h>
 #include <CModLog.h>
@@ -118,6 +119,7 @@ PACKET_HANDLER(ePacketType::PLAYER_HANDSHAKE, Packets::System::PlayerHandshake* 
     CSkinSync::Reset();
     CChaosSync::Reset();
     CWallet::Reset();
+    CMountain::Reset();
     CChaosMode::Reset();
     CTeamPlay::Reset();
 
