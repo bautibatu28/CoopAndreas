@@ -1,0 +1,60 @@
+#include "stdafx.h"
+#include "network/packet_handler.h"
+#include "network/packets/chaos.h"
+
+PACKET_HANDLER(ePacketType::WORLD_LOOK, Packets::Chaos::WorldLook* pWorldLook, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost)
+    {
+        GetPacketFactory().SendToAll(*pWorldLook, pNetworkPlayer);
+    }
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_STATE, Packets::Chaos::ChaosState* pChaosState, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost)
+    {
+        GetPacketFactory().SendToAll(*pChaosState, pNetworkPlayer);
+    }
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_MODE_STATE, Packets::Chaos::ChaosModeState* pChaosModeState, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost)
+    {
+        GetPacketFactory().SendToAll(*pChaosModeState, pNetworkPlayer);
+    }
+}
+
+// everyone gets it, only the host counts
+PACKET_HANDLER(ePacketType::CHAOS_VOTE, Packets::Chaos::ChaosVote* pChaosVote, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosVote->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosVote, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_ACTION, Packets::Chaos::ChaosAction* pChaosAction, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosAction->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosAction, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_NEXTBOT, Packets::Chaos::ChaosNextbot* pChaosNextbot, CNetworkPlayer* pNetworkPlayer)
+{
+    if (pNetworkPlayer->m_bIsHost)
+    {
+        GetPacketFactory().SendToAll(*pChaosNextbot, pNetworkPlayer);
+    }
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_CHALLENGE, Packets::Chaos::ChaosChallenge* pChaosChallenge, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosChallenge->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosChallenge, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_PONG, Packets::Chaos::ChaosPong* pChaosPong, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosPong->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosPong, pNetworkPlayer);
+}
