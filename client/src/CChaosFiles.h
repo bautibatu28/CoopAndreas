@@ -40,6 +40,8 @@ public:
 
     static ClipPtr GetClip(eChaosFile file);
     static const std::vector<SSubtitle>& GetSubtitles(eChaosFile file);
+    // what the game says about it, the lines like "@final Te llamo tu tia". Empty - there is no such line
+    static std::wstring GetWords(eChaosFile file, const char* key);
     // square. `distance` - the smaller ones look better from far away
     static RwRaster* GetPicture(eChaosFile file, float distance);
 

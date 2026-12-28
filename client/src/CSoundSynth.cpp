@@ -395,21 +395,6 @@ static std::vector<int16_t> MakeMenuChoose()
     return track.Finish(0.6f);
 }
 
-// as long as the rockets fall
-static std::vector<int16_t> MakeWhistle()
-{
-    CTrack track(1.25f);
-    SNoteShape note = Tone(WAVE_SINE, 2300.0f, 620.0f, 0.0f, 0.5f);
-    note.attack = 0.5f;
-    note.vibrato = 0.012f;
-    note.vibratoSpeed = 23.0f;
-    track.Add(0.0f, 1.25f, note);
-    SNoteShape air = Tone(WAVE_NOISE, 440.0f, 440.0f, 0.0f, 0.5f, 1800.0f);
-    air.attack = 1.1f;
-    track.Add(0.0f, 1.25f, air);
-    return track.Finish(0.55f);
-}
-
 static std::vector<int16_t> MakePaddle()
 {
     CTrack track(0.22f);
@@ -478,8 +463,6 @@ std::vector<int16_t> CSoundSynth::Make(eSound sound)
             return MakeMenuMove();
         case SOUND_MENU_CHOOSE:
             return MakeMenuChoose();
-        case SOUND_WHISTLE:
-            return MakeWhistle();
         case SOUND_PADDLE:
             return MakePaddle();
         case SOUND_IMPACT:

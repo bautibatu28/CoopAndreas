@@ -3,7 +3,6 @@
 #include "C3dStates.h"
 #include "CChaosActions.h"
 #include "CChaosTools.h"
-#include "CSound.h"
 #include <CCoronas.h>
 
 using namespace ChaosTools;
@@ -56,13 +55,8 @@ void CChaosStrike::AddRocket(const CVector& target)
     rocket.target = target;
     rocket.from = CVector(target.x + cosf(angle) * 26.0f, target.y + sinf(angle) * 26.0f, target.z + 85.0f);
     rocket.startedAt = GetTickCount();
+    // without the sound of something falling, only the explosion can be heard
     aRockets.push_back(rocket);
-
-    const float volume = std::clamp(1.0f - GetDistance(TheCamera.GetPosition(), target) / 130.0f, 0.0f, 1.0f);
-    if (volume > 0.03f)
-    {
-        CSound::Play(SOUND_WHISTLE, volume * 0.55f, GetRandom(0.88f, 1.15f));
-    }
 }
 
 void CChaosStrike::DropRocket(const CVector& target)

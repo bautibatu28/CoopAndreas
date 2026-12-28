@@ -92,6 +92,19 @@ static void SayResult(const std::wstring& text)
 static eChaosFile GetFile()
 { return static_cast<eChaosFile>(FILE_CALL_RACCA + nCall); }
 
+// Who calls can be changed together with the voice, in the same file as the subtitles. Without it - `usual`
+static std::wstring GetWords(const char* key, const std::wstring& usual, int money)
+{
+    static const std::wstring MONEY = L"{plata}";
+    std::wstring text = CChaosFiles::GetWords(GetFile(), key);
+    if (text.empty())
+    {
+        text = usual;
+    }
+    const size_t place = text.find(MONEY);
+    return place == std::wstring::npos ? text : text.replace(place, MONEY.size(), L"$" + std::to_wstring(money));
+}
+
 // what they say if somebody doesn't have the files
 static const std::vector<SSubtitle>& GetSubtitles()
 {
@@ -247,6 +260,7 @@ static void OpenDoor(int door)
 
 static void GoHome()
 {
+    static constexpr int FARE = 500;
     CPlayerPed* pPed = GetPlayer();
     if (!pPed)
     {
@@ -262,8 +276,8 @@ static void GoHome()
         ProtectFromFall(4000);
     }
     pPed->m_fHealth = std::max(pPed->m_fHealth, pPed->m_fMaxHealth);
-    CWorld::Players[0].m_nMoney += 500;
-    SayResult(L"{9aff9a}Te dio de comer y $500 para el bondi");
+    CWorld::Players[0].m_nMoney += FARE;
+    SayResult(L"{9aff9a}" + GetWords("final", L"Te dio de comer y {plata} para el bondi", FARE));
     CSound::Play(SOUND_GOOD);
 }
 
@@ -313,11 +327,11 @@ static void AnswerDebt(bool isPaying)
     {
         const int paid = std::min(std::max(money, 0), DEBT);
         money -= paid;
-        SayResult(L"{ffc850}Pagaste la deuda de Rub\u00E9n: -$" + std::to_wstring(paid));
+        SayResult(L"{ffc850}" + GetWords("si", L"Pagaste la deuda de Rub\u00E9n: -{plata}", paid));
         CSound::Play(SOUND_COIN);
         return;
     }
-    SayResult(L"{ff5050}No te crey\u00F3: te mand\u00F3 a los muchachos");
+    SayResult(L"{ff5050}" + GetWords("no", L"No te crey\u00F3: te mand\u00F3 a los muchachos", 0));
     CSound::Play(SOUND_WRONG);
     SendThugs();
 }
@@ -754,7 +768,7 @@ static std::wstring GetQuestion()
         case CALL_BANK:
             return L"\u00BFLe das el c\u00F3digo?";
         case CALL_DEBT:
-            return L"\u00BFSos Rub\u00E9n? Debe $" + std::to_wstring(DEBT);
+            return GetWords("pregunta", L"\u00BFSos Rub\u00E9n? Debe {plata}", DEBT);
         case CALL_PRIZE:
             return L"\u00BFQu\u00E9 puerta?";
         default:

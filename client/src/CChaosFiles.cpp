@@ -6,6 +6,7 @@
 #include "UI/CMenuIcons.h"
 #include <atomic>
 #include <cwctype>
+#include <map>
 #include <thread>
 
 #define STBI_ONLY_JPEG
@@ -28,6 +29,7 @@ struct SFile
 {
     ClipPtr pClip;
     std::vector<SSubtitle> aSubtitles;
+    std::map<std::string, std::wstring> aWords;
     std::vector<uint32_t> aPicture;  // BGRA
     RwRaster* apRasters[PICTURE_LEVELS]{};
 };
@@ -149,8 +151,8 @@ static ClipPtr LoadClip(const std::wstring& path, size_t maxSeconds = MAX_CLIP_S
     return pClip;
 }
 
-// each line: when it begins, when it ends, and the text
-static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path)
+// each line: when it begins, when it ends, and the text. Or @ with the name of something that the game says, and the text
+static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path, std::map<std::string, std::wstring>& aWords)
 {
     std::vector<SSubtitle> aSubtitles;
     const std::vector<uint8_t> aData = ReadWholeFile(path);
@@ -166,6 +168,16 @@ static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path)
         while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
         {
             line.pop_back();
+        }
+        if (!line.empty() && line[0] == '@')
+        {
+            const size_t space = line.find_first_of(" \t");
+            const size_t begin = space == std::string::npos ? space : line.find_first_not_of(" \t", space);
+            if (begin != std::string::npos && aWords.size() < 20)
+            {
+                aWords[line.substr(1, space - 1)] = CUnicode::ConvertUtf8ToUtf16(line.substr(begin, 200));
+            }
+            continue;
         }
         char* pEnd = nullptr;
         SSubtitle subtitle;
@@ -334,7 +346,7 @@ void CChaosFiles::LoadAll()
         }
         if (i < FILE_NEXTBOT_RACCA)
         {
-            aFiles[i].aSubtitles = LoadSubtitles(path + L".txt");
+            aFiles[i].aSubtitles = LoadSubtitles(path + L".txt", aFiles[i].aWords);
             continue;
         }
         for (const wchar_t* extension : {L".jpg", L".png", L".jpeg"})
@@ -365,13 +377,15 @@ bool CChaosFiles::IsReady()
         bTold = true;
         int sounds = 0;
         int pictures = 0;
+        int words = 0;
         for (const SFile& file : aFiles)
         {
+            words += static_cast<int>(file.aWords.size());
             sounds += file.pClip != nullptr;
             pictures += !file.aPicture.empty();
         }
-        CModLog::Write("Archivos del caos: %d de %d audios y %d de 2 fotos. Lobotomia: %d imagenes y %d sonidos", sounds, FILE_COUNT,
-            pictures, static_cast<int>(aFlashes.size()), static_cast<int>(aNoises.size()));
+        CModLog::Write("Archivos del caos: %d de %d audios y %d de 2 fotos. Lobotomia: %d imagenes y %d sonidos. Textos propios: %d",
+            sounds, FILE_COUNT, pictures, static_cast<int>(aFlashes.size()), static_cast<int>(aNoises.size()), words);
     }
     return bReady;
 }
@@ -383,6 +397,16 @@ const std::vector<SSubtitle>& CChaosFiles::GetSubtitles(eChaosFile file)
 {
     static const std::vector<SSubtitle> aNone;
     return IsReady() ? aFiles[file].aSubtitles : aNone;
+}
+
+std::wstring CChaosFiles::GetWords(eChaosFile file, const char* key)
+{
+    if (!IsReady())
+    {
+        return L"";
+    }
+    const auto it = aFiles[file].aWords.find(key);
+    return it == aFiles[file].aWords.end() ? L"" : it->second;
 }
 
 static RwRaster* CreatePicture(const std::vector<uint32_t>& aPicture, int level)
