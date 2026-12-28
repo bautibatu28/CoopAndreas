@@ -28,6 +28,9 @@ enum eSound
     SOUND_MENU_CLOSE,
     SOUND_MENU_MOVE,    // another page, or another skin
     SOUND_MENU_CHOOSE,
+    SOUND_WHISTLE,  // something is falling
+    SOUND_PADDLE,   // the ping pong
+    SOUND_IMPACT,   // when it is really heavy
     SOUND_COUNT
 };
 

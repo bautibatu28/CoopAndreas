@@ -31,8 +31,8 @@ static float Dot(const CVector& a, const CVector& b)
 static CVector Cross(const CVector& a, const CVector& b)
 { return CVector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
 
-static bool IsMe()
-{ return streamer.valid() && streamer == CNetworkPlayerManager::m_localPlayerId; }
+static bool IsOnAirMe()
+{ return IsMe(streamer); }
 
 static CPlayerPed* GetStreamer()
 {
@@ -41,15 +41,9 @@ static CPlayerPed* GetStreamer()
     return pPed && pPed->m_matrix && pPed->m_pRwObject ? pPed : nullptr;
 }
 
-// Everybody chooses the same one, so also the ones who are dead now are counted
 static playerid_t ChooseStreamer(const SChaosRun& run)
 {
-    std::vector<playerid_t> aIds = {CNetworkPlayerManager::m_localPlayerId};
-    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
-    {
-        aIds.push_back(pNetworkPlayer->m_playerId);
-    }
-    std::sort(aIds.begin(), aIds.end(), [](const playerid_t& a, const playerid_t& b) { return a.value() < b.value(); });
+    const std::vector<playerid_t> aIds = GetEverybody();
     return aIds[Roll(run, 5) % aIds.size()];
 }
 
@@ -66,7 +60,7 @@ static bool IsFlying(CPlayerPed* pPed)
 
 static bool IsWatching()
 {
-    if (!bIsOnAir || IsMe() || CCutsceneMgr::ms_running || TheCamera.m_bWideScreenOn || CPad::GetPad(0)->DisablePlayerControls != 0)
+    if (!bIsOnAir || IsOnAirMe() || CCutsceneMgr::ms_running || TheCamera.m_bWideScreenOn || CPad::GetPad(0)->DisablePlayerControls != 0)
     {
         return false;
     }
@@ -121,7 +115,7 @@ static void BeginWatch(SChaosRun& run)
     streamer = ChooseStreamer(run);
     bIsOnAir = true;
     nEndsAt = GetTickCount() + DURATION_MS - std::min(run.elapsed, DURATION_MS);
-    CAimSync::ms_bWatched = IsMe();
+    CAimSync::ms_bWatched = IsOnAirMe();
 }
 
 static void ProcessWatch(SChaosRun&)
@@ -258,7 +252,7 @@ void CChaosWatch::Draw()
     {
         return;
     }
-    bool isMe = IsMe();
+    bool isMe = IsOnAirMe();
     if (!isMe && !bWasWatching)
     {
         return;

@@ -3,6 +3,10 @@
 #include "CAutoCoop.h"
 #include "CChaosActions.h"
 #include "CChaosCall.h"
+#include "CChaosChallenge.h"
+#include "CChaosLobotomy.h"
+#include "CChaosPong.h"
+#include "CChaosStrike.h"
 #include "CChaosWatch.h"
 #include "CChaosExtra.h"
 #include "CChaosSky.h"
@@ -131,7 +135,8 @@ static void EndCheat(SChaosRun& run)
 
 static void ProcessGravity(SChaosRun& run)
 {
-    float gravity = NORMAL_GRAVITY * GetParam(run) / 100.0f;
+    const int percent = GetParam(run);
+    float gravity = NORMAL_GRAVITY * (percent < 100 ? percent / GetPower() : 100.0f + (percent - 100) * std::min(GetPower(), 1.8f)) / 100.0f;
     if (*reinterpret_cast<const float*>(GRAVITY_ADDRESS) != gravity)
     {
         patch::SetFloat(GRAVITY_ADDRESS, gravity);
@@ -147,14 +152,18 @@ static void BeginNoGravity(SChaosRun&)
         Launch(pPed, 0.12f);
     }
     ForEachOwnPed(80.0f, [](CPed* pOther) { Launch(pOther, GetRandom(0.06f, 0.16f)); });
-    ForEachOwnVehicle(90.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.05f, 0.12f)); });
+    ForEachOwnVehicle(90.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.05f, 0.12f) * GetPower()); });
 }
 
 static void EndGravity(SChaosRun&)
 { patch::SetFloat(GRAVITY_ADDRESS, NORMAL_GRAVITY); }
 
 static void ProcessTimeScale(SChaosRun& run)
-{ CTimer::ms_fTimeScale = GetParam(run) / 100.0f; }
+{
+    const float scale = GetParam(run) / 100.0f;
+    // slower or faster, when it is harder
+    CTimer::ms_fTimeScale = scale < 1.0f ? std::max(scale / GetPower(), 0.22f) : std::min(1.0f + (scale - 1.0f) * GetPower(), 2.2f);
+}
 
 static void EndTimeScale(SChaosRun&)
 { CTimer::ms_fTimeScale = 1.0f; }
@@ -232,24 +241,24 @@ static void BeginLaunchPeople(SChaosRun&)
     }
     if (CVehicle* pVehicle = GetDrivenVehicle(pPed))
     {
-        Launch(pVehicle, 0.45f);
+        Launch(pVehicle, 0.45f * GetPower());
     }
     else if (IsOutside(pPed))
     {
-        Launch(pPed, 0.6f);
+        Launch(pPed, 0.6f * GetPower());
         ProtectFromFall(3000);
     }
-    ForEachOwnPed(80.0f, [](CPed* pOther) { Launch(pOther, GetRandom(0.35f, 0.65f)); });
+    ForEachOwnPed(80.0f, [](CPed* pOther) { Launch(pOther, GetRandom(0.35f, 0.65f) * GetPower()); });
 }
 
 static void BeginLaunchVehicles(SChaosRun&)
-{ ForEachOwnVehicle(120.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.4f, 0.65f)); }); }
+{ ForEachOwnVehicle(120.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.4f, 0.65f) * GetPower()); }); }
 
 static void ProcessBouncing(SChaosRun& run)
 {
     if (IsStep(run, 1100))
     {
-        ForEachOwnVehicle(90.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.13f, 0.2f)); });
+        ForEachOwnVehicle(90.0f, [](CVehicle* pVehicle) { Launch(pVehicle, GetRandom(0.13f, 0.2f) * GetPower()); });
     }
 }
 
@@ -265,18 +274,25 @@ static void ProcessEarthquake(SChaosRun& run)
         return;
     }
     CVector position = pPed->GetPosition();
-    TheCamera.CamShake(0.55f, position.x, position.y, position.z);
+    const float power = GetPower();
+    TheCamera.CamShake(0.55f * power, position.x, position.y, position.z);
 
     ForEachOwnVehicle(90.0f,
-        [](CVehicle* pVehicle)
+        [&](CVehicle* pVehicle)
         {
-            Launch(pVehicle, GetRandom(0.02f, 0.08f));
-            pVehicle->m_vecTurnSpeed.x += GetRandom(-0.012f, 0.012f);
-            pVehicle->m_vecTurnSpeed.y += GetRandom(-0.012f, 0.012f);
+            Launch(pVehicle, GetRandom(0.02f, 0.08f) * power);
+            pVehicle->m_vecTurnSpeed.x += GetRandom(-0.012f, 0.012f) * power;
+            pVehicle->m_vecTurnSpeed.y += GetRandom(-0.012f, 0.012f) * power;
         });
     if (run.stepCount % 6 == 0)
     {
-        ForEachOwnPed(60.0f, [](CPed* pOther) { Launch(pOther, GetRandom(0.06f, 0.14f)); });
+        ForEachOwnPed(60.0f, [&](CPed* pOther) { Launch(pOther, GetRandom(0.06f, 0.14f) * power); });
+        CSound::Play(SOUND_IMPACT, 0.55f, GetRandom(0.7f, 1.0f));
+        if (power > 1.0f && !IsInVehicle(pPed) && IsOutside(pPed) && pPed->m_nPedFlags.bIsStanding)
+        {
+            Launch(pPed, 0.05f * power);  // the ground throws the player up too
+            ProtectFromFall(1500);
+        }
     }
 }
 
@@ -304,9 +320,10 @@ static void ProcessMagnet(SChaosRun&)
                 return;
             }
             WakeUp(pVehicle);
-            float force = 0.011f * step / distance;
-            pVehicle->m_vecMoveSpeed.x = std::clamp(pVehicle->m_vecMoveSpeed.x + direction.x * force, -0.45f, 0.45f);
-            pVehicle->m_vecMoveSpeed.y = std::clamp(pVehicle->m_vecMoveSpeed.y + direction.y * force, -0.45f, 0.45f);
+            const float limit = std::min(0.45f * GetPower(), 0.85f);
+            float force = 0.011f * GetPower() * step / distance;
+            pVehicle->m_vecMoveSpeed.x = std::clamp(pVehicle->m_vecMoveSpeed.x + direction.x * force, -limit, limit);
+            pVehicle->m_vecMoveSpeed.y = std::clamp(pVehicle->m_vecMoveSpeed.y + direction.y * force, -limit, limit);
             pVehicle->m_vecMoveSpeed.z += 0.003f * step;  // it would be stopped by its own brakes otherwise
         });
 }
@@ -406,7 +423,7 @@ static void BeginTurnBack(SChaosRun&)
 // the vehicle burns for some seconds before it blows up, as always
 static void BeginBurnVehicles(SChaosRun&)
 {
-    ForEachOwnVehicle(40.0f,
+    ForEachOwnVehicle(40.0f * GetPower(),
         [](CVehicle* pVehicle)
         {
             WakeUp(pVehicle);
@@ -552,7 +569,7 @@ static void EndSkin(SChaosRun&)
 
 static void BeginWanted(SChaosRun&)
 {
-    CChaosActions::SetWanted(5);
+    CChaosActions::SetWanted(GetPower() > 2.0f ? 6 : 5);
 }
 
 static void EndWanted(SChaosRun&)
@@ -624,7 +641,7 @@ static const int aRainVehicles[] = {457, 571, 572, 583, 574, 448, 485, 423, 588,
 
 static void ProcessVehicleRain(SChaosRun& run)
 {
-    if (!IsStep(run, 1100))
+    if (!IsStep(run, static_cast<uint32_t>(1100.0f / GetPower())))
     {
         return;
     }
@@ -632,6 +649,11 @@ static void ProcessVehicleRain(SChaosRun& run)
     if (!pPed || !IsOutside(pPed) || CGame::currArea != 0)
     {
         return;
+    }
+    if (GetPower() > 1.0f && run.stepCount % 3 == 0 &&
+        CChaosStrike::DropVehicle(aRainVehicles[Roll(run, 1) % std::size(aRainVehicles)], CChaosStrike::Aim(pPed, 3.0f, 16.0f), true))
+    {
+        return;  // some of them explode
     }
     CVector position = pPed->GetPosition();
     float angle = GetRandom(0.0f, 6.28f);
@@ -651,7 +673,7 @@ static void ProcessVehicleRain(SChaosRun& run)
 // everybody calculates the same places, so everybody sees all of them
 static void ProcessBombing(SChaosRun& run)
 {
-    if (!IsStep(run, 750))
+    if (!IsStep(run, static_cast<uint32_t>(750.0f / GetPower())))
     {
         return;
     }
@@ -669,7 +691,7 @@ static void ProcessBombing(SChaosRun& run)
         }
         uint32_t salt = CChaosSync::Mix(player.first, run.stepCount);
         float angle = Roll(run, salt, 0.0f, 6.28f);
-        float distance = Roll(run, salt + 1, 9.0f, 24.0f);
+        float distance = Roll(run, salt + 1, 9.0f / GetPower(), 24.0f);
         position.x += cosf(angle) * distance;
         position.y += sinf(angle) * distance;
 
@@ -740,8 +762,8 @@ static void BeginAngryPeds(SChaosRun&)
 
 static void ProcessAngryPeds(SChaosRun& run)
 {
-    static constexpr size_t MAX_ANGRY_PEDS = 8;
     static constexpr float MAX_DISTANCE = 45.0f;
+    const size_t maxAngryPeds = static_cast<size_t>(8 * GetPower());
     static const int aWeapons[] = {WEAPON_BASEBALLBAT, WEAPON_KATANA, WEAPON_CHAINSAW, WEAPON_PISTOL, WEAPON_TEC9};
 
     if (!IsStep(run, 1000))
@@ -764,7 +786,7 @@ static void ProcessAngryPeds(SChaosRun& run)
             int handle = CPools::GetPedRef(pPed);
             bool isArmed = std::find(aAngryPeds.begin(), aAngryPeds.end(), handle) != aAngryPeds.end();
             CPlayerPed* pTarget = FindNearestPlayer(pPed->GetPosition(), MAX_DISTANCE);
-            if (!pTarget || (!isArmed && aAngryPeds.size() >= MAX_ANGRY_PEDS))
+            if (!pTarget || (!isArmed && aAngryPeds.size() >= maxAngryPeds))
             {
                 return;
             }
@@ -1027,7 +1049,8 @@ static const std::vector<SChaosEffect>& GetTable()
         int count = 0;
         const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
         aTable.insert(aTable.end(), pExtra, pExtra + count);
-        for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll, CChaosWatch::GetAll})
+        for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll, CChaosWatch::GetAll, CChaosChallenge::GetAll,
+                 CChaosPong::GetAll, CChaosLobotomy::GetAll, CChaosStrike::GetAll})
         {
             const SChaosEffect* pMore = getAll(count);
             aTable.insert(aTable.end(), pMore, pMore + count);
@@ -1246,6 +1269,7 @@ void CChaosEffects::MoveCamera(CCamera* pCamera)
 {
     CChaosExtra::MoveCamera(pCamera);
     CChaosWatch::MoveCamera(pCamera);
+    CChaosLobotomy::MoveCamera(pCamera);
 
     float target = 0.0f;
     if (nRoll == ROLL_UPSIDE_DOWN)
@@ -1254,7 +1278,7 @@ void CChaosEffects::MoveCamera(CCamera* pCamera)
     }
     else if (nRoll == ROLL_DIZZY)
     {
-        target = 0.6f * sinf(GetTickCount() / 1000.0f * 1.1f);
+        target = 0.6f * std::min(GetPower(), 1.7f) * sinf(GetTickCount() / 1000.0f * 1.1f);
     }
     else if (nRoll == ROLL_SIDEWAYS)
     {
@@ -1310,7 +1334,8 @@ void CChaosEffects::ModifyControls()
 {
     CPad* pPad = CPad::GetPad(0);
     CChaosExtra::ReadControls(pPad);
-    if (CChaosWatch::HoldControls(pPad))
+    CChaosChallenge::ReadControls(pPad);
+    if (CChaosWatch::HoldControls(pPad) || CChaosPong::HoldControls(pPad))
     {
         return;
     }
@@ -1527,7 +1552,10 @@ void CChaosEffects::DrawScreen()
     if (!CCutsceneMgr::ms_running && !FrontEndMenuManager.m_bMenuActive)
     {
         CChaosSky::Draw();
+        CChaosLobotomy::Draw();
+        CChaosPong::Draw();
         CChaosExtra::Draw();
+        CChaosChallenge::Draw();
         CChaosCall::Draw();
         CChaosWatch::Draw();
     }

@@ -8,6 +8,12 @@
 // What the effects of the chaos mode have in common
 namespace ChaosTools
 {
+// How hard everything is: 1 - the usual, the bigger the worse. The host chooses it for everybody
+float GetPower();
+void SetPower(int power);  // ChaosShared::ePower
+// ms, the effects last longer when it is harder, so there are many of them at the same time
+uint32_t GetDuration(const SChaosEffect& effect);
+
 // The player. Null if he is dead or isn't ready yet
 CPlayerPed* GetPlayer();
 bool IsInVehicle(CPed* pPed);
@@ -24,6 +30,12 @@ void ProcessProofs();
 // this one and the others, only the ones who are alive, in the same order for everybody
 std::vector<std::pair<uint32_t, CPlayerPed*>> GetPlayers();
 CPlayerPed* FindNearestPlayer(const CVector& position, float maxDistance, CVehicle* pNotInVehicle = nullptr);
+
+// All of them, also the ones who are dead now, in the same order for everybody. So everybody can choose the same one
+std::vector<playerid_t> GetEverybody();
+bool IsMe(const playerid_t& playerid);
+CPlayerPed* FindPed(const playerid_t& playerid);  // null if he isn't here
+std::wstring GetName(const playerid_t& playerid);
 
 // The vehicles and the pedestrians which this player moves
 std::vector<CVehicle*> GetOwnVehicles(float maxDistance);
@@ -57,6 +69,8 @@ bool CanCreateVehicle();
 CVehicle* CreateVehicle(int model, const CVector& position, float heading);
 bool GiveWeapon(CPed* pPed, int weapon, int ammo);
 void Explode(const CVector& position);
+void ExplodeRocket(const CVector& position);  // a bigger one
+CVector GetGround(CVector position);  // the same place if there is nothing below
 bool LoadModel(int model);
 
 float GetDistance(const CVector& a, const CVector& b);

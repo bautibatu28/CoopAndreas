@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "CChaosTools.h"
 #include "CChaosSync.h"
+#include "CUnicode.h"
+#include "network/packets/chaos.h"
 
 using namespace ChaosTools;
 
@@ -8,6 +10,37 @@ static constexpr int PED_CREATED_BY_GAME = 1;
 
 static constexpr int MIN_FREE_VEHICLES = 35;  // out of 110
 static constexpr uint32_t FALL_PROOF_MAX_MS = 25000;
+
+static int nPower = ChaosShared::POWER_CALM;
+
+float ChaosTools::GetPower()
+{
+    static constexpr float aPowers[ChaosShared::POWER_COUNT] = {1.0f, 1.6f, 2.2f};
+    return aPowers[nPower];
+}
+
+void ChaosTools::SetPower(int power)
+{ nPower = std::clamp(power, 0, ChaosShared::POWER_COUNT - 1); }
+
+uint32_t ChaosTools::GetDuration(const SChaosEffect& effect)
+{
+    static constexpr uint32_t MIN_MS = 12000;
+    static constexpr uint32_t MAX_MS = 75000;
+    static constexpr float aLonger[ChaosShared::POWER_COUNT] = {1.0f, 1.6f, 2.0f};
+    static constexpr int aExact[] = {129, 142, 143, 148, 149};  // they count the time by themselves
+
+    // not the ones which cover the screen or take the controls away, they would be only annoying
+    const bool canBeLonger = effect.group == CHAOS_GROUP_NONE || effect.group == CHAOS_GROUP_GRAVITY ||
+                             effect.group == CHAOS_GROUP_VEHICLES || effect.group == CHAOS_GROUP_VEHICLE_LOOK ||
+                             effect.group == CHAOS_GROUP_SIZE || effect.group == CHAOS_GROUP_PEDS ||
+                             effect.group == CHAOS_GROUP_PLACE || effect.group == CHAOS_GROUP_SKIN;
+    if (!canBeLonger || effect.durationMs < MIN_MS || effect.durationMs >= MAX_MS ||
+        std::find(std::begin(aExact), std::end(aExact), effect.id) != std::end(aExact))
+    {
+        return effect.durationMs;
+    }
+    return std::min(static_cast<uint32_t>(effect.durationMs * aLonger[nPower]), MAX_MS);
+}
 
 // The player
 
@@ -47,6 +80,41 @@ std::vector<std::pair<uint32_t, CPlayerPed*>> ChaosTools::GetPlayers()
     }
     std::sort(aPlayers.begin(), aPlayers.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     return aPlayers;
+}
+
+std::vector<playerid_t> ChaosTools::GetEverybody()
+{
+    std::vector<playerid_t> aIds = {CNetworkPlayerManager::m_localPlayerId};
+    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
+    {
+        aIds.push_back(pNetworkPlayer->m_playerId);
+    }
+    std::sort(aIds.begin(), aIds.end(), [](const playerid_t& a, const playerid_t& b) { return a.value() < b.value(); });
+    return aIds;
+}
+
+bool ChaosTools::IsMe(const playerid_t& playerid)
+{ return playerid.valid() && playerid == CNetworkPlayerManager::m_localPlayerId; }
+
+CPlayerPed* ChaosTools::FindPed(const playerid_t& playerid)
+{
+    if (IsMe(playerid))
+    {
+        return GetPlayer();
+    }
+    CNetworkPlayer* pNetworkPlayer = CNetworkPlayerManager::GetPlayer(playerid);
+    CPlayerPed* pPed = pNetworkPlayer ? pNetworkPlayer->m_pPed : nullptr;
+    return pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->m_pPlayerData ? pPed : nullptr;
+}
+
+std::wstring ChaosTools::GetName(const playerid_t& playerid)
+{
+    if (IsMe(playerid))
+    {
+        return CUnicode::ConvertUtf8ToUtf16(CLocalPlayer::m_Name);
+    }
+    CNetworkPlayer* pNetworkPlayer = CNetworkPlayerManager::GetPlayer(playerid);
+    return pNetworkPlayer ? CUnicode::ConvertUtf8ToUtf16(pNetworkPlayer->GetName()) : L"?";
 }
 
 CPlayerPed* ChaosTools::FindNearestPlayer(const CVector& position, float maxDistance, CVehicle* pNotInVehicle)
@@ -316,6 +384,23 @@ void ChaosTools::Explode(const CVector& position)
     // CExplosion::AddExplosion of the SDK sends a pointer to the position, but the game wants the position itself
     plugin::Call<0x736A50, CEntity*, CEntity*, int, CVector, unsigned int, unsigned char, float, unsigned char>(
         nullptr, nullptr, EXPLOSION_GRENADE, position, 0, 1, 0.6f, 0);
+}
+
+void ChaosTools::ExplodeRocket(const CVector& position)
+{
+    plugin::Call<0x736A50, CEntity*, CEntity*, int, CVector, unsigned int, unsigned char, float, unsigned char>(
+        nullptr, nullptr, EXPLOSION_ROCKET, position, 0, 1, 1.1f, 0);
+}
+
+CVector ChaosTools::GetGround(CVector position)
+{
+    bool isFound = false;
+    const float z = CWorld::FindGroundZFor3DCoord(position.x, position.y, position.z + 25.0f, &isFound, nullptr);
+    if (isFound)
+    {
+        position.z = z;
+    }
+    return position;
 }
 
 bool ChaosTools::IsOutside(CPed* pPed)

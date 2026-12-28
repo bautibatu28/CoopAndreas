@@ -3,7 +3,9 @@
 #include "CModLog.h"
 #include "CRadioProgram.h"
 #include "CUnicode.h"
+#include "UI/CMenuIcons.h"
 #include <atomic>
+#include <cwctype>
 #include <thread>
 
 #define STBI_ONLY_JPEG
@@ -14,7 +16,9 @@
 #include "images/stb_image.h"
 
 static constexpr const wchar_t* aNames[FILE_COUNT] = {
-    L"llamada-racca", L"llamada-gemidos", L"llamada-pizarra", L"llamada-ayudador", L"racca", L"punal"};
+    L"llamada-racca", L"llamada-gemidos", L"llamada-pizarra", L"llamada-ayudador", L"llamada-banco", L"llamada-premio",
+    L"llamada-pizza", L"llamada-mama", L"llamada-ejercito", L"llamada-deuda", L"llamada-elegido", L"elegido-matalo", L"racca",
+    L"punal"};
 static constexpr int PICTURE_SIZE = 512;
 static constexpr int PICTURE_LEVELS = 4;
 static constexpr size_t MAX_CLIP_SECONDS = 180;
@@ -27,6 +31,30 @@ struct SFile
     std::vector<uint32_t> aPicture;  // BGRA
     RwRaster* apRasters[PICTURE_LEVELS]{};
 };
+
+// the ones of the folder
+struct SFlash
+{
+    int width = 0;
+    int height = 0;
+    std::vector<uint32_t> aPixels;  // BGRA, only until there is a texture
+    RwRaster* pRaster = nullptr;
+    bool isBroken = false;
+};
+
+struct SNoise
+{
+    std::wstring name;
+    ClipPtr pClip;
+};
+
+static constexpr size_t MAX_FLASHES = 60;
+static constexpr size_t MAX_NOISES = 40;
+static constexpr int MAX_FLASH_PIXELS = 512;  // of the bigger side
+static constexpr size_t MAX_NOISE_SECONDS = 12;
+
+static std::vector<SFlash> aFlashes;
+static std::vector<SNoise> aNoises;
 
 static SFile aFiles[FILE_COUNT];
 static std::atomic<bool> bStarted = false;
@@ -88,7 +116,7 @@ static float GetGain(const std::vector<int16_t>& samples)
     return std::min(WANTED / loudness, 1.3f / peak);
 }
 
-static ClipPtr LoadClip(const std::wstring& path)
+static ClipPtr LoadClip(const std::wstring& path, size_t maxSeconds = MAX_CLIP_SECONDS)
 {
     SRadioTrack track;
     track.path = path;
@@ -99,7 +127,7 @@ static ClipPtr LoadClip(const std::wstring& path)
     }
     auto pClip = std::make_shared<SClip>();
     pClip->rate = track.rate;
-    const size_t maxCount = MAX_CLIP_SECONDS * track.rate;
+    const size_t maxCount = maxSeconds * track.rate;
     std::vector<int16_t> buffer(4096 * 2);
     while (pClip->samples.size() < maxCount)
     {
@@ -207,6 +235,90 @@ static std::vector<uint32_t> LoadPicture(const std::wstring& path)
     return aPicture;
 }
 
+static bool HasExtension(const std::wstring& name, std::initializer_list<const wchar_t*> aExtensions)
+{
+    return std::any_of(aExtensions.begin(), aExtensions.end(),
+        [&](const wchar_t* extension)
+        {
+            const size_t length = wcslen(extension);
+            return name.size() > length && _wcsicmp(name.c_str() + name.size() - length, extension) == 0;
+        });
+}
+
+static void LoadFlash(const std::wstring& path)
+{
+    const std::vector<uint8_t> aData = ReadWholeFile(path);
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    if (aData.empty() || !stbi_info_from_memory(aData.data(), static_cast<int>(aData.size()), &width, &height, &channels) ||
+        width < 8 || height < 8 || width > 4096 || height > 4096)
+    {
+        return;
+    }
+    stbi_uc* pPixels = stbi_load_from_memory(aData.data(), static_cast<int>(aData.size()), &width, &height, &channels, 4);
+    if (!pPixels)
+    {
+        return;
+    }
+    // the bigger ones would only take memory
+    const int step = std::max(std::max(width, height) / (MAX_FLASH_PIXELS * 2), 1);
+    SFlash flash;
+    flash.width = width / step;
+    flash.height = height / step;
+    flash.aPixels.resize(static_cast<size_t>(flash.width) * flash.height);
+    for (int y = 0; y < flash.height; y++)
+    {
+        for (int x = 0; x < flash.width; x++)
+        {
+            const stbi_uc* pPixel = pPixels + (static_cast<size_t>(y * step) * width + x * step) * 4;
+            flash.aPixels[static_cast<size_t>(y) * flash.width + x] =
+                static_cast<uint32_t>(pPixel[3]) << 24 | pPixel[0] << 16 | pPixel[1] << 8 | pPixel[2];
+        }
+    }
+    stbi_image_free(pPixels);
+    aFlashes.push_back(std::move(flash));
+}
+
+void CChaosFiles::LoadFolder()
+{
+    const std::wstring folder = GetFolder() + L"lobotomia\\";
+    std::vector<std::wstring> aFound;
+    WIN32_FIND_DATAW data{};
+    HANDLE hFind = FindFirstFileW((folder + L"*").c_str(), &data);
+    if (hFind == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+    do
+    {
+        if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && aFound.size() < 500)
+        {
+            std::wstring name = data.cFileName;
+            std::transform(name.begin(), name.end(), name.begin(), [](wchar_t letter) { return static_cast<wchar_t>(towlower(letter)); });
+            aFound.push_back(name);
+        }
+    } while (FindNextFileW(hFind, &data));
+    FindClose(hFind);
+
+    // the same order for everybody, so everybody sees the same ones
+    std::sort(aFound.begin(), aFound.end());
+    for (const std::wstring& name : aFound)
+    {
+        if (HasExtension(name, {L".jpg", L".jpeg", L".png"}) && aFlashes.size() < MAX_FLASHES)
+        {
+            LoadFlash(folder + name);
+        }
+        else if (HasExtension(name, {L".mp3", L".wav", L".ogg"}) && aNoises.size() < MAX_NOISES)
+        {
+            if (ClipPtr pClip = LoadClip(folder + name, MAX_NOISE_SECONDS))
+            {
+                aNoises.push_back({name, pClip});
+            }
+        }
+    }
+}
+
 void CChaosFiles::LoadAll()
 {
     const std::wstring folder = GetFolder();
@@ -233,6 +345,7 @@ void CChaosFiles::LoadAll()
             }
         }
     }
+    LoadFolder();
     bReady = true;
 }
 
@@ -257,7 +370,8 @@ bool CChaosFiles::IsReady()
             sounds += file.pClip != nullptr;
             pictures += !file.aPicture.empty();
         }
-        CModLog::Write("Archivos del caos: %d de %d audios y %d de 2 fotos", sounds, FILE_COUNT, pictures);
+        CModLog::Write("Archivos del caos: %d de %d audios y %d de 2 fotos. Lobotomia: %d imagenes y %d sonidos", sounds, FILE_COUNT,
+            pictures, static_cast<int>(aFlashes.size()), static_cast<int>(aNoises.size()));
     }
     return bReady;
 }
@@ -324,4 +438,39 @@ RwRaster* CChaosFiles::GetPicture(eChaosFile file, float distance)
         pRaster = CreatePicture(aFiles[file].aPicture, level);
     }
     return pRaster;
+}
+
+int CChaosFiles::GetFlashCount()
+{ return IsReady() ? static_cast<int>(aFlashes.size()) : 0; }
+
+RwRaster* CChaosFiles::GetFlash(int index, float& stretch)
+{
+    if (index < 0 || index >= GetFlashCount())
+    {
+        return nullptr;
+    }
+    SFlash& flash = aFlashes[index];
+    stretch = static_cast<float>(flash.width) / flash.height;
+    if (!flash.pRaster && !flash.isBroken)
+    {
+        const float fit = std::min(static_cast<float>(MAX_FLASH_PIXELS) / std::max(flash.width, flash.height), 1.0f);
+        const int width = std::max(static_cast<int>(flash.width * fit), 4);
+        const int height = std::max(static_cast<int>(flash.height * fit), 4);
+        flash.pRaster = CMenuIcons::CreateRaster(flash.aPixels.data(), flash.width, flash.height, width, height);
+        flash.isBroken = !flash.pRaster;
+        flash.aPixels = std::vector<uint32_t>();
+    }
+    return flash.pRaster;
+}
+
+int CChaosFiles::GetNoiseCount()
+{ return IsReady() ? static_cast<int>(aNoises.size()) : 0; }
+
+ClipPtr CChaosFiles::GetNoise(int index)
+{ return index >= 0 && index < GetNoiseCount() ? aNoises[index].pClip : nullptr; }
+
+const std::wstring& CChaosFiles::GetNoiseName(int index)
+{
+    static const std::wstring sNone;
+    return index >= 0 && index < GetNoiseCount() ? aNoises[index].name : sNone;
 }

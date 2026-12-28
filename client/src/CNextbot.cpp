@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "CNextbot.h"
+#include "C3dStates.h"
 #include "CChaosActions.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
+#include "CChaosStrike.h"
 #include "CChaosTools.h"
 #include "CServerTime.h"
 #include "CSound.h"
@@ -442,25 +444,7 @@ static void DrawBots()
         return;
     }
 
-    struct SState
-    {
-        RwRenderState state;
-        void* pWanted;
-        void* pBefore;
-    };
-    SState aStates[] = {{rwRENDERSTATEZTESTENABLE, reinterpret_cast<void*>(TRUE), reinterpret_cast<void*>(TRUE)},
-        {rwRENDERSTATEZWRITEENABLE, reinterpret_cast<void*>(TRUE), reinterpret_cast<void*>(TRUE)},
-        {rwRENDERSTATEVERTEXALPHAENABLE, reinterpret_cast<void*>(TRUE), reinterpret_cast<void*>(TRUE)},
-        {rwRENDERSTATESRCBLEND, reinterpret_cast<void*>(rwBLENDSRCALPHA), reinterpret_cast<void*>(rwBLENDSRCALPHA)},
-        {rwRENDERSTATEDESTBLEND, reinterpret_cast<void*>(rwBLENDINVSRCALPHA), reinterpret_cast<void*>(rwBLENDINVSRCALPHA)},
-        {rwRENDERSTATECULLMODE, reinterpret_cast<void*>(rwCULLMODECULLNONE), reinterpret_cast<void*>(rwCULLMODECULLBACK)},
-        {rwRENDERSTATETEXTUREFILTER, reinterpret_cast<void*>(rwFILTERLINEAR), reinterpret_cast<void*>(rwFILTERLINEAR)},
-        {rwRENDERSTATETEXTUREADDRESS, reinterpret_cast<void*>(rwTEXTUREADDRESSCLAMP), reinterpret_cast<void*>(rwTEXTUREADDRESSWRAP)}};
-    for (SState& state : aStates)
-    {
-        RwRenderStateGet(state.state, &state.pBefore);
-        RwRenderStateSet(state.state, state.pWanted);
-    }
+    C3dStates states;
     for (int i = 0; i < ChaosShared::NEXTBOT_COUNT; i++)
     {
         if (aBots[i].isActive && aBots[i].isPlaced && aBots[i].alpha > 0.0f)
@@ -468,17 +452,13 @@ static void DrawBots()
             DrawBot(aBots[i], i);
         }
     }
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
-    for (const SState& state : aStates)
-    {
-        RwRenderStateSet(state.state, state.pBefore);
-    }
 }
 
 static void CCoronas__Render_Hook()
 {
     plugin::CallDyn(CCoronas__Render_ptr);
     DrawBots();
+    CChaosStrike::DrawInWorld();
 }
 
 void CNextbot::Init()

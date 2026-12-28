@@ -3,11 +3,14 @@
 #include "CChaosActions.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
+#include "CChaosPhone.h"
+#include "CChaosStrike.h"
 #include "CChaosTools.h"
 #include "CModLog.h"
 #include "CSound.h"
 #include "UI/CBigFont.h"
 #include "UI/CShapes.h"
+#include <map>
 
 using namespace ChaosTools;
 using Shapes::FromHue;
@@ -18,6 +21,12 @@ enum eCall
     CALL_JOKE,
     CALL_PIZARRA,
     CALL_HELPER,
+    CALL_BANK,
+    CALL_PRIZE,
+    CALL_PIZZA,
+    CALL_MOTHER,
+    CALL_ARMY,
+    CALL_DEBT,
 };
 
 enum ePhase
@@ -25,7 +34,7 @@ enum ePhase
     PHASE_NONE,
     PHASE_RINGING,
     PHASE_TALKING,
-    PHASE_PAYING,
+    PHASE_ASKING,
     PHASE_RAID,
 };
 
@@ -44,9 +53,11 @@ struct SBomb
 };
 
 static constexpr uint32_t RING_MS = 18000;
-static constexpr uint32_t PAY_MS = 15000;
+static constexpr uint32_t ASK_MS = 15000;
 static constexpr uint32_t RAID_MS = 26000;
 static constexpr int PRICE = 1000;
+static constexpr int DEBT = 3000;
+static constexpr int DOORS = 3;
 
 static ePhase nPhase = PHASE_NONE;
 static int nCall = CALL_JOKE;
@@ -59,6 +70,7 @@ static std::vector<SPlane> aPlanes;
 static std::vector<SBomb> aBombs;
 static uint32_t nNextPlaneAt = 0;
 static uint32_t nNextBombAt = 0;
+static int nDelivered = 0;
 static std::wstring sResult;
 static uint32_t nResultUntil = 0;
 
@@ -80,6 +92,22 @@ static void SayResult(const std::wstring& text)
 static eChaosFile GetFile()
 { return static_cast<eChaosFile>(FILE_CALL_RACCA + nCall); }
 
+// what they say if somebody doesn't have the files
+static const std::vector<SSubtitle>& GetSubtitles()
+{
+    static const std::map<int, std::vector<SSubtitle>> aDefault = {
+        {CALL_BANK, {{0.0f, 5.0f, L"Hola, lo llamo del banco. D\u00EDgame el c\u00F3digo que le lleg\u00F3 reci\u00E9n"}}},
+        {CALL_PRIZE, {{0.0f, 4.0f, L"\u00A1Felicitaciones, sali\u00F3 sorteado! Elija una puerta"}}},
+        {CALL_PIZZA, {{0.0f, 4.0f, L"Ac\u00E1 est\u00E1 su pedido: treinta pizzas. Ah\u00ED se las tiro"}}},
+        {CALL_MOTHER, {{0.0f, 4.0f, L"\u00BFComiste? \u00BFEst\u00E1s abrigado? \u00A1Volv\u00E9 ya mismo a casa!"}}},
+        {CALL_ARMY, {{0.0f, 4.0f, L"\u00C1guila uno a base. Objetivo a la vista. Fuego a discreci\u00F3n"}}},
+        {CALL_DEBT, {{0.0f, 4.0f, L"Hola, \u00BFhablo con Rub\u00E9n? Rub\u00E9n me debe plata"}}},
+    };
+    const std::vector<SSubtitle>& aSubtitles = CChaosFiles::GetSubtitles(GetFile());
+    const auto it = aDefault.find(nCall);
+    return aSubtitles.empty() && it != aDefault.end() ? it->second : aSubtitles;
+}
+
 static void HangUp()
 {
     CSound::StopClip(nClip);
@@ -90,7 +118,7 @@ static void HangUp()
 
 // What there is after each call
 
-static void GiveHelp()
+static void GiveHelp(int wanted = -1)
 {
     static constexpr int aVehicles[] = {411, 541, 451, 415, 506, 429, 480, 560, 522};
     static constexpr int aWeapons[][2] = {{WEAPON_MINIGUN, 1000}, {WEAPON_RLAUNCHER, 25}, {WEAPON_RLAUNCHER_HS, 25},
@@ -101,7 +129,7 @@ static void GiveHelp()
     {
         return;
     }
-    int help = rand() % 4;
+    int help = wanted >= 0 ? wanted : rand() % 4;
     const bool canHaveVehicle = IsOutside(pPed) && CGame::currArea == 0 && !IsInVehicle(pPed) && !IsSwimming(pPed) &&
                                 CanCreateVehicle();
     if (help == 0 && canHaveVehicle)
@@ -158,15 +186,165 @@ static void AnswerPayment(bool isPaying)
     CChaosActions::SetWanted(6);
 }
 
-static CVector GetGround(CVector position)
+static std::wstring GetMoneyText(int money)
+{ return (money < 0 ? L"-$" : L"+$") + std::to_wstring(abs(money)); }
+
+// a part of what he has, but not less than something
+static int GetShare(int percent, int minimum)
 {
-    bool isFound = false;
-    const float z = CWorld::FindGroundZFor3DCoord(position.x, position.y, position.z + 25.0f, &isFound, nullptr);
-    if (isFound)
+    const int money = std::max(CWorld::Players[0].m_nMoney, 0);
+    return std::max(static_cast<int>(static_cast<int64_t>(money) * percent / 100), std::min(minimum, money));
+}
+
+static void AnswerBank(bool isGivingCode)
+{
+    // sometimes it is the bank
+    const bool isReal = rand() % 4 == 0;
+    int change = 0;
+    std::wstring text;
+    if (isGivingCode)
     {
-        position.z = z;
+        change = isReal ? GetShare(10, 0) + 5000 : -GetShare(25, 1500);
+        text = isReal ? L"{9aff9a}Era el banco de verdad: " : L"{ff5050}\u00A1Era una estafa! ";
     }
-    return position;
+    else
+    {
+        change = isReal ? -GetShare(10, 1000) : 2000;
+        text = isReal ? L"{ff5050}Era el banco de verdad: " : L"{9aff9a}\u00A1Zafaste, era una estafa! ";
+    }
+    CWorld::Players[0].m_nMoney += change;
+    SayResult(text + GetMoneyText(change));
+    CSound::Play(change < 0 ? SOUND_WRONG : SOUND_COIN);
+}
+
+static void OpenDoor(int door)
+{
+    // what is behind each one is decided now, he couldn't have known it
+    const int behind = (door + rand()) % DOORS;
+    CPlayerPed* pPed = GetPlayer();
+    if (behind == 0)
+    {
+        const int money = (15 + rand() % 26) * 1000;
+        CWorld::Players[0].m_nMoney += money;
+        SayResult(L"{9aff9a}Plata: " + GetMoneyText(money));
+        CSound::Play(SOUND_COIN);
+        return;
+    }
+    if (behind == 1 || !CChaosStrike::CanHit(pPed) || CGame::currArea != 0)
+    {
+        GiveHelp(rand() % 2);
+        return;
+    }
+    static constexpr int aModels[] = {409, 420, 423, 457, 483, 588};
+    SayResult(L"{ff5050}\u00A1Era una bomba! \u00A1CORR\u00C9!");
+    CSound::Play(SOUND_WRONG);
+    CChaosStrike::DropVehicle(aModels[rand() % std::size(aModels)], CChaosStrike::Aim(pPed, 0.0f, 2.0f), true);
+    for (int i = 0; i < 3; i++)
+    {
+        CChaosStrike::DropRocket(CChaosStrike::Aim(pPed, 4.0f, 11.0f));
+    }
+}
+
+static void GoHome()
+{
+    CPlayerPed* pPed = GetPlayer();
+    if (!pPed)
+    {
+        return;
+    }
+    static const CVector HOME(2492.5f, -1667.5f, 13.4f);  // Grove Street
+    if (IsOutside(pPed) && CGame::currArea == 0)
+    {
+        CVector place = HOME;
+        place.x += 1.4f * (CNetworkPlayerManager::m_localPlayerId.value() % 4);
+        Command<Commands::LOAD_SCENE>(place.x, place.y, place.z);
+        Teleport(pPed, place);
+        ProtectFromFall(4000);
+    }
+    pPed->m_fHealth = std::max(pPed->m_fHealth, pPed->m_fMaxHealth);
+    CWorld::Players[0].m_nMoney += 500;
+    SayResult(L"{9aff9a}Te dio de comer y $500 para el bondi");
+    CSound::Play(SOUND_GOOD);
+}
+
+// the ones from around the corner
+static void SendThugs()
+{
+    static constexpr size_t MAX_THUGS = 7;
+    static constexpr int aWeapons[] = {WEAPON_BASEBALLBAT, WEAPON_BASEBALLBAT, WEAPON_KATANA, WEAPON_PISTOL};
+
+    CPlayerPed* pPlayer = GetPlayer();
+    if (!pPlayer || !CChaosStrike::CanHit(pPlayer))
+    {
+        return;
+    }
+    size_t count = 0;
+    for (CPed* pPed : GetOwnPeds(120.0f))
+    {
+        if (count >= MAX_THUGS || !IsOutside(pPed))
+        {
+            continue;
+        }
+        const float angle = 6.28f * count / MAX_THUGS;
+        CVector place = pPlayer->GetPosition();
+        place.x += cosf(angle) * 11.0f;
+        place.y += sinf(angle) * 11.0f;
+        const CVector ground = GetGround(place);
+        if (fabsf(ground.z - pPlayer->GetPosition().z) > 5.0f || !GiveWeapon(pPed, aWeapons[count % std::size(aWeapons)], 120))
+        {
+            continue;
+        }
+        pPed->Teleport(CVector(ground.x, ground.y, ground.z + 1.0f), false);
+        pPed->UpdateRwMatrix();
+        pPed->m_nWeaponAccuracy = 30;
+        Command<Commands::TASK_KILL_CHAR_ON_FOOT>(CPools::GetPedRef(pPed), CPools::GetPedRef(pPlayer));
+        count++;
+    }
+    if (count < 3 && CGame::currArea == 0)
+    {
+        CChaosStrike::DropVehicle(405, CChaosStrike::Aim(pPlayer, 1.0f, 5.0f), true);
+    }
+}
+
+static void AnswerDebt(bool isPaying)
+{
+    int& money = CWorld::Players[0].m_nMoney;
+    if (isPaying)
+    {
+        const int paid = std::min(std::max(money, 0), DEBT);
+        money -= paid;
+        SayResult(L"{ffc850}Pagaste la deuda de Rub\u00E9n: -$" + std::to_wstring(paid));
+        CSound::Play(SOUND_COIN);
+        return;
+    }
+    SayResult(L"{ff5050}No te crey\u00F3: te mand\u00F3 a los muchachos");
+    CSound::Play(SOUND_WRONG);
+    SendThugs();
+}
+
+// `answer`: 0 - no, 1 - yes, or the door
+static void AnswerQuestion(int answer)
+{
+    if (nCall == CALL_PIZARRA)
+    {
+        AnswerPayment(answer != 0);
+        return;
+    }
+    SetPhase(PHASE_NONE);
+    switch (nCall)
+    {
+        case CALL_BANK:
+            AnswerBank(answer != 0);
+            break;
+        case CALL_PRIZE:
+            OpenDoor(answer);
+            break;
+        case CALL_DEBT:
+            AnswerDebt(answer != 0);
+            break;
+        default:
+            break;
+    }
 }
 
 static void SetDirection(CVehicle* pVehicle, const CVector& front)
@@ -264,12 +442,51 @@ static void ProcessBombs()
     }
 }
 
+// thirty pizzas, or what the army has
+static void ProcessDelivery()
+{
+    static constexpr uint32_t DELIVERY_MS = 13000;
+    static constexpr int aDelivery[] = {448, 448, 448, 588, 423};  // Pizzaboy, Hotdog, Mr Whoopee
+    static constexpr int TANK = 432;
+
+    const uint32_t now = GetTickCount();
+    CPlayerPed* pPed = GetPlayer();
+    if (GetPhaseTime() > DELIVERY_MS)
+    {
+        SetPhase(PHASE_NONE);
+        return;
+    }
+    if (!CChaosStrike::CanHit(pPed) || CGame::currArea != 0 || static_cast<int32_t>(now - nNextBombAt) < 0)
+    {
+        return;
+    }
+    nDelivered++;
+    if (nCall == CALL_PIZZA)
+    {
+        nNextBombAt = now + static_cast<uint32_t>(800.0f / GetPower());
+        CChaosStrike::DropVehicle(aDelivery[rand() % std::size(aDelivery)], CChaosStrike::Aim(pPed, 1.0f, 13.0f), nDelivered % 3 == 0);
+        return;
+    }
+    nNextBombAt = now + static_cast<uint32_t>(900.0f / GetPower());
+    if (nDelivered == 4)
+    {
+        CChaosStrike::DropVehicle(TANK, CChaosStrike::Aim(pPed, 9.0f, 14.0f), false);
+        return;
+    }
+    CChaosStrike::DropRocket(CChaosStrike::Aim(pPed, 2.0f, 15.0f));
+}
+
 // nobody says anything about it
 static void ProcessRaid()
 {
-    static constexpr size_t MAX_PLANES = 4;
+    static constexpr size_t MAX_PLANES = 5;
     const uint32_t now = GetTickCount();
     const uint32_t time = GetPhaseTime();
+    if (nCall == CALL_PIZZA || nCall == CALL_ARMY)
+    {
+        ProcessDelivery();
+        return;
+    }
     if (time > RAID_MS && aPlanes.empty() && aBombs.empty())
     {
         SetPhase(PHASE_NONE);
@@ -282,7 +499,7 @@ static void ProcessRaid()
     }
     if (static_cast<int32_t>(now - nNextPlaneAt) >= 0)
     {
-        nNextPlaneAt = now + 2300;
+        nNextPlaneAt = now + static_cast<uint32_t>(2300.0f / GetPower());
         if (aPlanes.size() < MAX_PLANES)
         {
             SendPlane(pPed);
@@ -290,7 +507,7 @@ static void ProcessRaid()
     }
     if (static_cast<int32_t>(now - nNextBombAt) >= 0)
     {
-        nNextBombAt = now + 700;
+        nNextBombAt = now + static_cast<uint32_t>(700.0f / GetPower());
         const float angle = GetRandom(0.0f, 6.28f);
         const float distance = GetRandom(8.0f, 26.0f);
         CVector position = pPed->GetPosition();
@@ -312,7 +529,7 @@ static void Answer()
     CSound::Play(SOUND_CLICK, 0.7f);
     fTalkTime = 0.0f;
     const ClipPtr pClip = CChaosFiles::GetClip(GetFile());
-    const std::vector<SSubtitle>& aSubtitles = CChaosFiles::GetSubtitles(GetFile());
+    const std::vector<SSubtitle>& aSubtitles = GetSubtitles();
     fTalkLength = pClip ? pClip->GetLength() : (aSubtitles.empty() ? 3.0f : aSubtitles.back().end + 0.4f);
     nClip = pClip ? CSound::PlayClip(pClip) : 0;
 }
@@ -320,21 +537,31 @@ static void Answer()
 static void FinishTalking()
 {
     nClip = 0;
+    nDelivered = 0;
     switch (nCall)
     {
         case CALL_RACCA:
+        case CALL_PIZZA:
+        case CALL_ARMY:
             CSound::Play(SOUND_HANG_UP);
             SetPhase(PHASE_RAID);
             nNextPlaneAt = GetTickCount() + 1500;
             nNextBombAt = GetTickCount() + 2500;
             break;
         case CALL_PIZARRA:
-            SetPhase(PHASE_PAYING);
+        case CALL_BANK:
+        case CALL_PRIZE:
+        case CALL_DEBT:
+            SetPhase(PHASE_ASKING);
             CSound::Play(SOUND_VOTE_OPEN);
             break;
         case CALL_HELPER:
             SetPhase(PHASE_NONE);
             GiveHelp();
+            break;
+        case CALL_MOTHER:
+            HangUp();
+            GoHome();
             break;
         default:
             HangUp();
@@ -383,6 +610,7 @@ static void ProcessCall(SChaosRun&)
     switch (nPhase)
     {
         case PHASE_RINGING:
+            CChaosPhone::Use(ChaosShared::PHONE_LOOKING);
             if (GetTickCount() - nLastRingAt >= 2600)
             {
                 nLastRingAt = GetTickCount();
@@ -394,12 +622,20 @@ static void ProcessCall(SChaosRun&)
             }
             break;
         case PHASE_TALKING:
+            CChaosPhone::Use(ChaosShared::PHONE_TALKING);
             ProcessTalking();
             break;
-        case PHASE_PAYING:
-            if (GetPhaseTime() >= PAY_MS)
+        case PHASE_ASKING:
+            CChaosPhone::Use(ChaosShared::PHONE_TALKING);
+            if (GetPhaseTime() >= ASK_MS)
             {
-                AnswerPayment(false);
+                if (nCall == CALL_PRIZE)
+                {
+                    SayResult(L"{ffc850}Se cans\u00F3 de esperarte");
+                    HangUp();
+                    break;
+                }
+                AnswerQuestion(0);
             }
             break;
         case PHASE_RAID:
@@ -422,6 +658,11 @@ static void EndCall(SChaosRun&)
 
 bool CChaosCall::HandleKey(char key)
 {
+    if (nPhase == PHASE_ASKING && nCall == CALL_PRIZE && key >= '1' && key < '1' + DOORS)
+    {
+        AnswerQuestion(key - '1');
+        return true;
+    }
     if (key != 'Y' && key != 'N')
     {
         return false;
@@ -439,9 +680,9 @@ bool CChaosCall::HandleKey(char key)
         }
         return true;
     }
-    if (nPhase == PHASE_PAYING)
+    if (nPhase == PHASE_ASKING && nCall != CALL_PRIZE)
     {
-        AnswerPayment(key == 'Y');
+        AnswerQuestion(key == 'Y');
         return true;
     }
     return false;
@@ -475,15 +716,61 @@ static void DrawHandset(float x, float y, float size, float angle, const SShapeC
     }
 }
 
+struct SButton
+{
+    std::wstring text;
+    SShapeColor color;
+};
+
+static std::vector<SButton> GetButtons()
+{
+    static const SShapeColor GREEN = {70.0f, 220.0f, 110.0f};
+    static const SShapeColor RED = {240.0f, 75.0f, 75.0f};
+    if (nPhase == PHASE_RINGING)
+    {
+        return {{L"Y  Atender", GREEN}, {L"N  Cortar", RED}};
+    }
+    switch (nCall)
+    {
+        case CALL_PIZARRA:
+            return {{L"Y  S\u00ED, pagar", GREEN}, {L"N  No", RED}};
+        case CALL_BANK:
+            return {{L"Y  S\u00ED, se lo doy", GREEN}, {L"N  Ni loco", RED}};
+        case CALL_DEBT:
+            return {{L"Y  S\u00ED, soy yo", GREEN}, {L"N  No, equivocado", RED}};
+        case CALL_PRIZE:
+            return {{L"1", FromHue(0.0f, 0.75f)}, {L"2", FromHue(0.14f, 0.75f)}, {L"3", FromHue(0.58f, 0.75f)}};
+        default:
+            return {};
+    }
+}
+
+static std::wstring GetQuestion()
+{
+    switch (nCall)
+    {
+        case CALL_PIZARRA:
+            return L"\u00BFLe pag\u00E1s los $" + std::to_wstring(PRICE) + L"?";
+        case CALL_BANK:
+            return L"\u00BFLe das el c\u00F3digo?";
+        case CALL_DEBT:
+            return L"\u00BFSos Rub\u00E9n? Debe $" + std::to_wstring(DEBT);
+        case CALL_PRIZE:
+            return L"\u00BFQu\u00E9 puerta?";
+        default:
+            return L"";
+    }
+}
+
 static void DrawPhone()
 {
     const float unit = RsGlobal.maximumHeight / 1080.0f;
     const float time = GetPhaseTime() / 1000.0f;
     const bool isRinging = nPhase == PHASE_RINGING;
-    const bool isPaying = nPhase == PHASE_PAYING;
+    const bool isAsking = nPhase == PHASE_ASKING;
     const SShapeColor green = {70.0f, 220.0f, 110.0f};
-    const SShapeColor red = {240.0f, 75.0f, 75.0f};
-    const SShapeColor main = isPaying ? SShapeColor{255.0f, 200.0f, 80.0f} : green;
+    const SShapeColor main = isAsking ? SShapeColor{255.0f, 200.0f, 80.0f} : green;
+    const std::vector<SButton> aButtons = nPhase == PHASE_TALKING ? std::vector<SButton>() : GetButtons();
 
     const float width = 640.0f * unit;
     const float height = (nPhase == PHASE_TALKING ? 84.0f : 146.0f) * unit;
@@ -510,6 +797,9 @@ static void DrawPhone()
     }
     DrawHandset(iconX, iconY, 46.0f * unit, -0.6f + shake, main);
 
+    // next to each other, all of them as wide
+    const float buttonTop = top + 84.0f * unit;
+    const float buttonSpace = width * 0.9f / std::max<size_t>(aButtons.size(), 1);
     if (nPhase == PHASE_TALKING)
     {
         // it follows the voice more or less
@@ -523,12 +813,12 @@ static void DrawPhone()
     }
     else
     {
-        const float buttonTop = top + 84.0f * unit;
-        const float buttonWidth = width * 0.44f;
-        const float buttonHeight = 44.0f * unit;
-        Shapes::Leaning(left + width * 0.05f, buttonTop, buttonWidth, buttonHeight, lean * 0.6f, green.Darker(0.45f), green.Darker(0.6f));
-        Shapes::Leaning(left + width * 0.52f, buttonTop, buttonWidth, buttonHeight, lean * 0.6f, red.Darker(0.45f), red.Darker(0.6f));
-        const float duration = static_cast<float>(isPaying ? PAY_MS : RING_MS) / 1000.0f;
+        for (size_t i = 0; i < aButtons.size(); i++)
+        {
+            Shapes::Leaning(left + width * 0.05f + buttonSpace * i, buttonTop, buttonSpace - 18.0f * unit, 44.0f * unit, lean * 0.6f,
+                aButtons[i].color.Darker(0.45f), aButtons[i].color.Darker(0.6f));
+        }
+        const float duration = static_cast<float>(isAsking ? ASK_MS : RING_MS) / 1000.0f;
         Shapes::Box(left, top + height - 5.0f * unit, width * std::clamp(1.0f - time / duration, 0.0f, 1.0f), 5.0f * unit, main);
     }
     Shapes::Flush();
@@ -543,10 +833,9 @@ static void DrawPhone()
     {
         CBigFont::Draw(BIG_FONT_MEDIUM, L"Llamada entrante", Text(middle + 20.0f * unit, textY, white));
     }
-    else if (isPaying)
+    else if (isAsking)
     {
-        CBigFont::Draw(BIG_FONT_MEDIUM, L"\u00BFLe pag\u00E1s los $" + std::to_wstring(PRICE) + L"?",
-            Text(middle + 20.0f * unit, textY, FromHue(0.12f, 0.6f)));
+        CBigFont::Draw(BIG_FONT_MEDIUM, GetQuestion(), Text(middle + 20.0f * unit, textY, FromHue(0.12f, 0.6f)));
     }
     else
     {
@@ -556,18 +845,17 @@ static void DrawPhone()
         CBigFont::Draw(BIG_FONT_MEDIUM, L"En llamada", Text(middle - 70.0f * unit, textY, white));
         CBigFont::Draw(BIG_FONT_NORMAL, clock, Text(middle + 110.0f * unit, textY, FromHue(0.36f, 0.5f)));
     }
-    if (nPhase != PHASE_TALKING)
+    for (size_t i = 0; i < aButtons.size(); i++)
     {
-        const float buttonY = top + 106.0f * unit;
-        CBigFont::Draw(BIG_FONT_NORMAL, isPaying ? L"Y  S\u00ED, pagar" : L"Y  Atender", Text(left + width * 0.27f + lean * 0.3f, buttonY, white));
-        CBigFont::Draw(BIG_FONT_NORMAL, isPaying ? L"N  No" : L"N  Cortar", Text(left + width * 0.74f + lean * 0.3f, buttonY, white));
+        CBigFont::Draw(BIG_FONT_NORMAL, aButtons[i].text,
+            Text(left + width * 0.05f + buttonSpace * (i + 0.5f) - 9.0f * unit + lean * 0.3f, top + 106.0f * unit, white));
     }
     CBigFont::End();
 }
 
 static void DrawSubtitles()
 {
-    for (const SSubtitle& subtitle : CChaosFiles::GetSubtitles(GetFile()))
+    for (const SSubtitle& subtitle : GetSubtitles())
     {
         if (fTalkTime < subtitle.begin || fTalkTime >= subtitle.end || !CBigFont::Begin())
         {
@@ -586,7 +874,7 @@ static void DrawSubtitles()
 
 void CChaosCall::Draw()
 {
-    if (nPhase == PHASE_RINGING || nPhase == PHASE_TALKING || nPhase == PHASE_PAYING)
+    if (nPhase == PHASE_RINGING || nPhase == PHASE_TALKING || nPhase == PHASE_ASKING)
     {
         DrawPhone();
     }
@@ -607,6 +895,12 @@ static const SChaosEffect aEffects[] = {
     {145, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, false, BeginCall, ProcessCall, EndCall, CALL_JOKE},
     {146, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, true, BeginCall, ProcessCall, EndCall, CALL_PIZARRA},
     {147, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, false, BeginCall, ProcessCall, EndCall, CALL_HELPER},
+    {151, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, false, BeginCall, ProcessCall, EndCall, CALL_BANK},
+    {152, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, true, BeginCall, ProcessCall, EndCall, CALL_PRIZE},
+    {153, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, true, BeginCall, ProcessCall, EndCall, CALL_PIZZA},
+    {154, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, false, BeginCall, ProcessCall, EndCall, CALL_MOTHER},
+    {155, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, true, BeginCall, ProcessCall, EndCall, CALL_ARMY},
+    {156, L"Llamada", DURATION_MS, CHAOS_GROUP_CALL, true, BeginCall, ProcessCall, EndCall, CALL_DEBT},
 };
 
 const SChaosEffect* CChaosCall::GetAll(int& count)

@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "CChaosActions.h"
+#include "CChaosPhone.h"
+#include "CChaosStrike.h"
 #include "CChaosTools.h"
 
 using Packets::Chaos::ChaosAction;
@@ -85,6 +87,11 @@ void CChaosActions::ExplodeVehicle(CVehicle* pVehicle)
 
 void CChaosActions::HandlePacket(const ChaosAction& packet)
 {
+    if (packet.action == ChaosShared::ACTION_PHONE)
+    {
+        CChaosPhone::HandlePacket(packet);
+        return;
+    }
     if (!FindPlayerPed(0) || CCutsceneMgr::ms_running)
     {
         return;
@@ -92,6 +99,11 @@ void CChaosActions::HandlePacket(const ChaosAction& packet)
     if (packet.action == ChaosShared::ACTION_EXPLODE)
     {
         ChaosTools::Explode(packet.position);
+        return;
+    }
+    if (packet.action == ChaosShared::ACTION_ROCKET)
+    {
+        CChaosStrike::AddRocket(packet.position);
         return;
     }
     CNetworkVehicle* pNetworkVehicle = CNetworkVehicleManager::GetVehicle(packet.vehicleid);

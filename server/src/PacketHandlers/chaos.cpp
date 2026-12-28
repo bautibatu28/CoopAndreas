@@ -46,3 +46,15 @@ PACKET_HANDLER(ePacketType::CHAOS_NEXTBOT, Packets::Chaos::ChaosNextbot* pChaosN
         GetPacketFactory().SendToAll(*pChaosNextbot, pNetworkPlayer);
     }
 }
+
+PACKET_HANDLER(ePacketType::CHAOS_CHALLENGE, Packets::Chaos::ChaosChallenge* pChaosChallenge, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosChallenge->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosChallenge, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_PONG, Packets::Chaos::ChaosPong* pChaosPong, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosPong->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosPong, pNetworkPlayer);
+}

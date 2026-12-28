@@ -133,7 +133,7 @@ static void Add(RwRaster* pRaster, const CMenuIcons::SParams& params, float left
     {
         const bool isRight = i == 1 || i == 2;
         const bool isBottom = i >= 2;
-        const float x = isRight ? 1.0f : -1.0f;
+        const float x = isRight ? params.stretch : -params.stretch;
         const float y = isBottom ? 1.0f : -1.0f;
         RwIm2DVertex& vertex = aBatch[nBatch++];
         vertex.x = params.x + x * c - y * s;

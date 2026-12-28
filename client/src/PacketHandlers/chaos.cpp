@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "CChaosActions.h"
+#include "CChaosChallenge.h"
 #include "CChaosMode.h"
+#include "CChaosPong.h"
 #include "CChaosSync.h"
 #include "CNextbot.h"
 #include "network/packets/chaos.h"
@@ -33,4 +35,14 @@ PACKET_HANDLER(ePacketType::CHAOS_ACTION, Packets::Chaos::ChaosAction* pChaosAct
 PACKET_HANDLER(ePacketType::CHAOS_NEXTBOT, Packets::Chaos::ChaosNextbot* pChaosNextbot)
 {
     CNextbot::HandlePacket(*pChaosNextbot);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_CHALLENGE, Packets::Chaos::ChaosChallenge* pChaosChallenge)
+{
+    CChaosChallenge::HandlePacket(*pChaosChallenge);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_PONG, Packets::Chaos::ChaosPong* pChaosPong)
+{
+    CChaosPong::HandlePacket(*pChaosPong);
 }

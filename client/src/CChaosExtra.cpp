@@ -379,7 +379,7 @@ static void ProcessWeightless(SChaosRun&)
 
 static void ProcessTurbo(SChaosRun&)
 {
-    static constexpr float MAX_SPEED = 1.5f;  // 270 km/h
+    const float maxSpeed = 1.5f * sqrtf(GetPower());  // 270 km/h, or more
 
     CPlayerPed* pPed = GetPlayer();
     CVehicle* pVehicle = pPed ? GetDrivenVehicle(pPed) : nullptr;
@@ -389,9 +389,9 @@ static void ProcessTurbo(SChaosRun&)
     }
     CVector forward = pVehicle->m_matrix->up;
     CVector& speed = pVehicle->m_vecMoveSpeed;
-    if (speed.x * forward.x + speed.y * forward.y + speed.z * forward.z < MAX_SPEED)
+    if (speed.x * forward.x + speed.y * forward.y + speed.z * forward.z < maxSpeed)
     {
-        float push = 0.007f * GetStep();
+        float push = 0.007f * GetPower() * GetStep();
         speed.x += forward.x * push;
         speed.y += forward.y * push;
     }
@@ -509,7 +509,7 @@ static void ProcessBleeding(SChaosRun& run)
     CPlayerPed* pPed = GetPlayer();
     if (IsStep(run, 1000) && pPed && pPed->m_fHealth > 15.0f)
     {
-        pPed->m_fHealth -= 2.5f;
+        pPed->m_fHealth -= 2.5f * GetPower();
     }
 }
 
@@ -544,7 +544,8 @@ static void ProcessRecoil(SChaosRun&)
     if (isGun && type == nRecoilWeapon && weapon.m_nTotalAmmo < nRecoilAmmo)
     {
         CVector forward = pPed->m_matrix->up;
-        Push(pPed, CVector(-forward.x * 0.2f, -forward.y * 0.2f, 0.09f));
+        const float power = GetPower();
+        Push(pPed, CVector(-forward.x * 0.2f * power, -forward.y * 0.2f * power, 0.09f * power));
         ProtectFromFall(1500);
     }
     nRecoilWeapon = type;
@@ -574,9 +575,10 @@ static void ProcessForcefield(SChaosRun&)
             float distance = std::max(sqrtf(away.x * away.x + away.y * away.y), 0.5f);
             WakeUp(pVehicle);
             CVector& speed = pVehicle->m_vecMoveSpeed;
-            speed.x = std::clamp(speed.x + away.x / distance * 0.03f * step, -0.6f, 0.6f);
-            speed.y = std::clamp(speed.y + away.y / distance * 0.03f * step, -0.6f, 0.6f);
-            speed.z = std::min(speed.z + 0.006f * step, 0.25f);
+            const float power = GetPower();
+            speed.x = std::clamp(speed.x + away.x / distance * 0.03f * power * step, -0.6f * power, 0.6f * power);
+            speed.y = std::clamp(speed.y + away.y / distance * 0.03f * power * step, -0.6f * power, 0.6f * power);
+            speed.z = std::min(speed.z + 0.006f * power * step, 0.25f * power);
         });
     ForEachOwnPed(60.0f,
         [&](CPed* pPed)
@@ -589,7 +591,8 @@ static void ProcessForcefield(SChaosRun&)
             }
             CVector away = position - pPlayer->GetPosition();
             float distance = std::max(sqrtf(away.x * away.x + away.y * away.y), 0.5f);
-            Push(pPed, CVector(away.x / distance * 0.28f, away.y / distance * 0.28f, 0.13f));
+            const float power = GetPower();
+            Push(pPed, CVector(away.x / distance * 0.28f * power, away.y / distance * 0.28f * power, 0.13f * power));
         });
 }
 
@@ -662,10 +665,11 @@ static void ProcessBlackHole(SChaosRun&)
             }
             WakeUp(pVehicle);
             CVector& speed = pVehicle->m_vecMoveSpeed;
-            float force = 0.02f * step;
-            speed.x = std::clamp(speed.x + pull.x * force, -0.5f, 0.5f);
-            speed.y = std::clamp(speed.y + pull.y * force, -0.5f, 0.5f);
-            speed.z = std::clamp(speed.z + pull.z * force, -0.5f, 0.4f);
+            const float limit = 0.5f * sqrtf(GetPower());
+            float force = 0.02f * GetPower() * step;
+            speed.x = std::clamp(speed.x + pull.x * force, -limit, limit);
+            speed.y = std::clamp(speed.y + pull.y * force, -limit, limit);
+            speed.z = std::clamp(speed.z + pull.z * force, -limit, limit * 0.8f);
         });
     ForEachOwnPed(70.0f, PullPed);
 
@@ -696,7 +700,7 @@ static void EndBlackHole(SChaosRun&)
         {
             if (!pVehicle->m_bIsStatic && GetDistance(pVehicle->GetPosition(), vecHole) < 30.0f)
             {
-                pVehicle->m_vecMoveSpeed = getSpeed(pVehicle->GetPosition(), 0.45f);
+                pVehicle->m_vecMoveSpeed = getSpeed(pVehicle->GetPosition(), 0.45f * GetPower());
             }
         });
     auto pushPed = [&](CPed* pPed)
@@ -723,6 +727,7 @@ static void ProcessWind(SChaosRun& run)
     CVector wind(cosf(angle), sinf(angle), 0.0f);
     CPlayerPed* pPlayer = GetPlayer();
     float step = GetStep();
+    const float power = GetPower();
     ForEachOwnVehicle(75.0f,
         [&](CVehicle* pVehicle)
         {
@@ -732,9 +737,9 @@ static void ProcessWind(SChaosRun& run)
                 WakeUp(pVehicle);
                 pVehicle->m_vecMoveSpeed.z += 0.003f * step;  // it would be stopped by its own brakes otherwise
             }
-            float force = (isMine ? 0.0035f : 0.009f) * step;
+            float force = (isMine ? 0.0035f : 0.009f) * GetPower() * step;
             CVector& speed = pVehicle->m_vecMoveSpeed;
-            if (speed.x * wind.x + speed.y * wind.y < 0.5f)
+            if (speed.x * wind.x + speed.y * wind.y < 0.5f * GetPower())
             {
                 speed.x += wind.x * force;
                 speed.y += wind.y * force;
@@ -742,10 +747,10 @@ static void ProcessWind(SChaosRun& run)
         });
     if (IsStep(run, 1100))
     {
-        ForEachOwnPed(75.0f, [&](CPed* pPed) { Push(pPed, CVector(wind.x * 0.2f, wind.y * 0.2f, 0.08f)); });
+        ForEachOwnPed(75.0f, [&](CPed* pPed) { Push(pPed, CVector(wind.x * 0.2f * power, wind.y * 0.2f * power, 0.08f * power)); });
         if (pPlayer && IsOutside(pPlayer))
         {
-            Push(pPlayer, CVector(wind.x * 0.15f, wind.y * 0.15f, 0.06f));
+            Push(pPlayer, CVector(wind.x * 0.15f * power, wind.y * 0.15f * power, 0.06f * power));
             ProtectFromFall(1500);
         }
     }
@@ -772,7 +777,7 @@ static void BeginPedRain(SChaosRun&)
 static void ProcessPedRain(SChaosRun& run)
 {
     CPlayerPed* pPlayer = GetPlayer();
-    if (!IsStep(run, 900) || !pPlayer || !IsOutside(pPlayer))
+    if (!IsStep(run, static_cast<uint32_t>(900.0f / GetPower())) || !pPlayer || !IsOutside(pPlayer))
     {
         return;
     }
@@ -1040,11 +1045,11 @@ static void ProcessSimon(SChaosRun& run)
     Say(isSimon ? L"{ff5050}\u00A1Perdiste!" : L"{ff5050}\u00A1Perdiste! {ffffff}Sim\u00F3n no dijo nada", 1200);
     if (CVehicle* pVehicle = GetDrivenVehicle(pPed))
     {
-        Launch(pVehicle, 0.42f);
+        Launch(pVehicle, 0.42f * GetPower());
     }
     else
     {
-        Launch(pPed, 0.75f);
+        Launch(pPed, 0.75f * GetPower());
         ProtectFromFall(4000);
     }
 }

@@ -395,6 +395,41 @@ static std::vector<int16_t> MakeMenuChoose()
     return track.Finish(0.6f);
 }
 
+// as long as the rockets fall
+static std::vector<int16_t> MakeWhistle()
+{
+    CTrack track(1.25f);
+    SNoteShape note = Tone(WAVE_SINE, 2300.0f, 620.0f, 0.0f, 0.5f);
+    note.attack = 0.5f;
+    note.vibrato = 0.012f;
+    note.vibratoSpeed = 23.0f;
+    track.Add(0.0f, 1.25f, note);
+    SNoteShape air = Tone(WAVE_NOISE, 440.0f, 440.0f, 0.0f, 0.5f, 1800.0f);
+    air.attack = 1.1f;
+    track.Add(0.0f, 1.25f, air);
+    return track.Finish(0.55f);
+}
+
+static std::vector<int16_t> MakePaddle()
+{
+    CTrack track(0.22f);
+    track.Add(0.0f, 0.09f, Tone(WAVE_SQUARE, 520.0f, 500.0f, 26.0f, 0.5f, 3500.0f));
+    track.Add(0.0f, 0.03f, Tone(WAVE_NOISE, 440.0f, 440.0f, 140.0f, 0.4f, 5000.0f));
+    track.AddEcho(0.08f);
+    return track.Finish(0.6f);
+}
+
+static std::vector<int16_t> MakeImpact()
+{
+    CTrack track(1.3f);
+    track.Add(0.0f, 1.0f, Tone(WAVE_SINE, 125.0f, 31.0f, 3.6f, 1.0f));
+    track.Add(0.0f, 0.5f, Tone(WAVE_SINE, 190.0f, 52.0f, 8.0f, 0.6f));
+    track.Add(0.0f, 0.35f, Tone(WAVE_NOISE, 440.0f, 440.0f, 11.0f, 0.55f, 900.0f));
+    track.Add(0.0f, 0.05f, Tone(WAVE_NOISE, 440.0f, 440.0f, 70.0f, 0.6f, 6000.0f));
+    track.AddEcho(0.09f);
+    return track.Finish(0.9f);
+}
+
 std::vector<int16_t> CSoundSynth::Make(eSound sound)
 {
     switch (sound)
@@ -443,6 +478,12 @@ std::vector<int16_t> CSoundSynth::Make(eSound sound)
             return MakeMenuMove();
         case SOUND_MENU_CHOOSE:
             return MakeMenuChoose();
+        case SOUND_WHISTLE:
+            return MakeWhistle();
+        case SOUND_PADDLE:
+            return MakePaddle();
+        case SOUND_IMPACT:
+            return MakeImpact();
         default:
             return {};
     }

@@ -79,14 +79,15 @@ public:
     {
         float x = 0.0f;  // the centre
         float y = 0.0f;
-        float size = 32.0f;
+        float size = 32.0f;    // the height
+        float stretch = 1.0f;  // the width / the height
         float angle = 0.0f;  // rad
         float alpha = 1.0f;
         float light = 1.0f;  // 0 - black
     };
 
     static void Draw(int icon, const SParams& params);
-    // any square picture, for example the face of a skin
+    // any picture, for example the face of a skin
     static void DrawPicture(RwRaster* pRaster, const SParams& params);
     static void Flush();
 

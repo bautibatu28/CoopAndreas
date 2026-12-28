@@ -3,6 +3,7 @@
 #include "CRainbowHud.h"
 #include "CSound.h"
 #include "CChaosFiles.h"
+#include "CChaosTools.h"
 #include "UI/CBigFont.h"
 #include "UI/CMenuIcons.h"
 #include "UI/CShapes.h"
@@ -146,7 +147,7 @@ static eMood GetMood(const SChaosEffect& effect)
     {
         return MOOD_FUNNY;  // nobody has to know who is calling
     }
-    static constexpr int aGood[] = {2, 10, 12, 13, 33, 34, 35, 37, 38, 42, 43, 46, 56, 103, 105, 123, 128, 142};
+    static constexpr int aGood[] = {2, 10, 12, 13, 33, 34, 35, 37, 38, 42, 43, 46, 56, 103, 105, 123, 128, 142, 158};
     static constexpr int aBad[] = {5, 18, 19, 22, 23, 47, 70, 104, 109, 111, 112, 113, 118, 122, 131, 137};
     if (effect.isDeadly || std::find(std::begin(aBad), std::end(aBad), effect.id) != std::end(aBad))
     {
@@ -294,7 +295,12 @@ void CChaosHud::OnStart(const SChaosEffect& effect)
     aAnnouncements.back().effect = effect.id;
     Glow(GetHue(effect), 0.42f);
     AddParticles(26, 1.0f);
-    Shake(mood == MOOD_BAD ? 0.45f : 0.25f);
+    const float power = ChaosTools::GetPower();
+    Shake((mood == MOOD_BAD ? 0.45f : 0.25f) * power * power);
+    if (power > 1.0f)
+    {
+        CSound::Play(SOUND_IMPACT, (mood == MOOD_BAD ? 0.45f : 0.3f) * power);  // each one of them can be felt
+    }
 
     if (now - fExplodedAt < 9.0f || now - fLastSoundAt < 0.3f)
     {
@@ -335,7 +341,7 @@ void CChaosHud::OnExplosion()
     CSound::Play(SOUND_BOOM);
     CRainbowHud::Show(30000);
     AddParticles(90, 1.7f);
-    Shake(1.6f);
+    Shake(1.6f * ChaosTools::GetPower());
 }
 
 // The parts of the screen

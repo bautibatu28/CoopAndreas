@@ -26,6 +26,9 @@ public:
     static bool HandleChatMessage(const std::wstring& text);
     static bool WndProc(UINT message, WPARAM wParam, LPARAM lParam);
 
+    // it doesn't last until its end. Only the host can do it, the others get it from him
+    static void FinishEarly(int effect, uint32_t startedAt);
+
     static void HandlePacket(const Packets::Chaos::ChaosModeState& packet);
     static void HandlePacket(const Packets::Chaos::ChaosVote& packet);
 
@@ -49,8 +52,11 @@ private:
     static void FinishVote();
     static uint32_t GetPause();  // from one to the next one, or to the next vote
     static void Start(int effect);
+    static void StartExtra();
     static void StartExplosion();
     static void ProcessExplosion();
+    static int GetExplosionSize();
+    static bool AddCompanion();  // one more which doesn't disturb the ones which there are already
     static void AddActive(int effect);
 
     static void Vote(int option);
@@ -69,6 +75,8 @@ private:
     static inline int ms_nUntilExplosion = 0;  // how many effects before it
     static inline int ms_nExplosionLeft = 0;   // how many are still to be added
     static inline uint32_t ms_nExplosionAt = 0;  // when the next of them is added
+    static inline int ms_nExtraLeft = 0;       // the ones which come together with the last one
+    static inline uint32_t ms_nExtraAt = 0;
 
     static inline bool ms_bWasEnabled = false;
     static inline int ms_nMyOption = -1;
