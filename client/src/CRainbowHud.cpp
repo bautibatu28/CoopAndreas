@@ -7,6 +7,7 @@ using Shapes::FromHue;
 
 static uint32_t nUntil = 0;  // GetTickCount
 static bool bShown = false;
+static bool bAlways = false;
 static float fPower = 0.0f;  // 0 - as always, 1 - all the colours
 static uint32_t nLastProcess = 0;
 static bool bSaved = false;
@@ -163,6 +164,45 @@ static void __fastcall RadarDisc_Draw_Hook(CSprite2d* This, SKIP_EDX, const CRec
     }
 }
 
+// The picture of the weapon in the hand: the ones of the models, and the fist
+
+static uintptr_t RenderOneXLUSprite_ptr;
+static uintptr_t FistSprite_Draw_ptr;
+
+static SShapeColor GetWeaponColour()
+{
+    const SShapeColor white;
+    return white.Mix(FromHue(GetPhase() * 0.22f, 0.78f), fPower);
+}
+
+static void __cdecl WeaponIcon_RenderOneXLUSprite_Hook(float x, float y, float z, float halfWidth, float halfHeight, int red, int green,
+    int blue, int intensity, float recipNearZ, int alpha, int uDirection, int vDirection)
+{
+    if (fPower > 0.0f)
+    {
+        const SShapeColor color = GetWeaponColour();
+        red = static_cast<int>(color.red);
+        green = static_cast<int>(color.green);
+        blue = static_cast<int>(color.blue);
+    }
+    reinterpret_cast<void(__cdecl*)(float, float, float, float, float, int, int, int, int, float, int, int, int)>(
+        RenderOneXLUSprite_ptr)(x, y, z, halfWidth, halfHeight, red, green, blue, intensity, recipNearZ, alpha, uDirection, vDirection);
+}
+
+static void __fastcall WeaponIcon_Draw_Hook(CSprite2d* This, SKIP_EDX, const CRect& rect, const CRGBA& color)
+{
+    CRGBA changed = color;
+    if (fPower > 0.0f)
+    {
+        const SShapeColor rainbow = GetWeaponColour();
+        changed = CRGBA(static_cast<uint8_t>(rainbow.red), static_cast<uint8_t>(rainbow.green), static_cast<uint8_t>(rainbow.blue), color.a);
+    }
+    reinterpret_cast<void(__thiscall*)(CSprite2d*, const CRect&, const CRGBA&)>(FistSprite_Draw_ptr)(This, rect, changed);
+}
+
+void CRainbowHud::SetAlways(bool isAlways)
+{ bAlways = isAlways; }
+
 void CRainbowHud::Show(uint32_t durationMs)
 {
     nUntil = GetTickCount() + durationMs;
@@ -175,6 +215,7 @@ void CRainbowHud::Hide()
 void CRainbowHud::Reset()
 {
     bShown = false;
+    bAlways = false;
     fPower = 0.0f;
     RestoreColours();
 }
@@ -187,7 +228,7 @@ void CRainbowHud::Process()
     nLastProcess = now;
 
     bShown = bShown && static_cast<int32_t>(nUntil - now) > 0;
-    fPower = std::clamp(fPower + (bShown ? step : -step), 0.0f, 1.0f);
+    fPower = std::clamp(fPower + (bShown || bAlways ? step : -step), 0.0f, 1.0f);
     if (fPower > 0.0f)
     {
         ChangeColours();
@@ -211,4 +252,10 @@ void CRainbowHud::Init()
     // CHud::DrawRadar -> CSprite2d::Draw
     RadarDisc_Draw_ptr = injector::GetBranchDestination(0x58AA25).as_int();
     patch::RedirectCall(0x58AA25, RadarDisc_Draw_Hook);
+
+    // CHud::DrawWeaponIcon -> CSprite::RenderOneXLUSprite, or CSprite2d::Draw for the fist
+    RenderOneXLUSprite_ptr = injector::GetBranchDestination(0x58D8FD).as_int();
+    FistSprite_Draw_ptr = injector::GetBranchDestination(0x58D988).as_int();
+    patch::RedirectCall(0x58D8FD, WeaponIcon_RenderOneXLUSprite_Hook);
+    patch::RedirectCall(0x58D988, WeaponIcon_Draw_Hook);
 }

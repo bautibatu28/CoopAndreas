@@ -13,7 +13,8 @@ class CCustomSkins
 public:
     static void Find();  // reads the names, only once
 
-    static int GetCount();
+    static int GetCount();  // without the aliens
+    static int GetAlien(int variant);  // from CoopAndreas\caos, -1 - there is none
     static const std::wstring& GetName(int index);
     static int GetModel(int index);
     static uint32_t GetHash(int index);

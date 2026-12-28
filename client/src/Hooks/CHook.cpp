@@ -15,6 +15,8 @@
 #include "../CSkinSync.h"
 #include "../CChaosSync.h"
 #include "../CScriptGuard.h"
+#include "../CCheatGuard.h"
+#include "../CWallet.h"
 #include "../CRainbomizerFix.h"
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
@@ -48,6 +50,8 @@ void CHook::Init()
     CSkinSync::Init();
     CChaosSync::Init();
     CScriptGuard::Init();
+    CWallet::Init();
+    CCheatGuard::Init();
     CTaskGuard::Init();
     CFxGuard::Init();
     SaveLoadHooks::InjectHooks();

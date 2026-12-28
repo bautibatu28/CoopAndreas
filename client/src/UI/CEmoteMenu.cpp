@@ -1,10 +1,13 @@
 #include "stdafx.h"
 #include "CEmoteMenu.h"
+#include "CChaosGames.h"
+#include "CChaosPong.h"
 #include "CEmoteSync.h"
 #include "CInteractionSync.h"
 #include "CBigFont.h"
 #include "CCustomSkins.h"
 #include "CMenuIcons.h"
+#include "CMenuPages.h"
 #include "CShapes.h"
 #include "CSkinSync.h"
 #include "CSound.h"
@@ -85,6 +88,8 @@ struct SRow
     RwRaster* pPicture = nullptr;  // instead of the icon
     float hue = 0.6f;
     bool isChosen = false;  // it is the current one
+    std::wstring detail;    // on the right
+    bool isOff = false;     // it can't be chosen now
 };
 
 struct SView
@@ -95,6 +100,8 @@ struct SView
     float hue = 0.6f;
     std::vector<SRow> aRows;
     bool isPeds = false;
+    bool isWide = false;
+    std::wstring footer;
 };
 
 struct SSpark
@@ -158,10 +165,15 @@ static int GetSkinIndex()
     return 0;
 }
 
+// Without the hands free there are no dances, but he can still go to the shop: in a vehicle, for example
+static bool CanUseHands()
+{ return CEmoteSync::IsAllowed(); }
+
 bool CEmoteMenu::IsAvailable()
 {
-    return CNetwork::m_bAuthenticated && !CChat::m_bInputActive && !FrontEndMenuManager.m_bMenuActive &&
-           CEmoteSync::IsAllowed();
+    CPlayerPed* pPed = CNetwork::m_bAuthenticated ? FindPlayerPed(0) : nullptr;
+    return pPed && pPed->IsAlive() && !CChat::m_bInputActive && !FrontEndMenuManager.m_bMenuActive && !CCutsceneMgr::ms_running &&
+           !CChaosGames::IsPlaying() && !CChaosPong::IsPlaying();
 }
 
 void CEmoteMenu::Open()
@@ -187,7 +199,7 @@ void CEmoteMenu::Close()
 
 void CEmoteMenu::GoTo(int page)
 {
-    bGoingBack = page == PAGE_ROOT || (page == PAGE_SKINS && ms_nPage != PAGE_ROOT);
+    bGoingBack = page == PAGE_ROOT || (page == PAGE_SKINS && ms_nPage != PAGE_ROOT) || (CMenuPages::Has(page) && CMenuPages::Has(ms_nPage) && page < ms_nPage);
     ms_nPage = page;
     fPageAt = GetTime();
     fSkinPlace = static_cast<float>(GetSkinIndex());
@@ -255,6 +267,31 @@ void CEmoteMenu::Choose(int number, bool isRepeat)
     nPressedKey = number;
     fPressedAt = GetTime();
 
+    if (CMenuPages::Has(ms_nPage))
+    {
+        const int next = CMenuPages::Choose(ms_nPage, number);
+        if (next == CMenuPages::CLOSE)
+        {
+            CSound::Play(SOUND_MENU_CLOSE, 0.7f);
+            Close();
+        }
+        else if (next != CMenuPages::STAY)
+        {
+            GoTo(next == CMenuPages::ROOT ? PAGE_ROOT : next);
+        }
+        return;
+    }
+    if (ms_nPage == PAGE_ROOT && (number == pageCount + 2 || number == pageCount + 3))
+    {
+        GoTo(number == pageCount + 2 ? CMenuPages::PAGE_TELEPORT : CMenuPages::PAGE_SHOP);
+        return;
+    }
+    if (ms_nPage == PAGE_ROOT && number != 0 && !CanUseHands())
+    {
+        CChat::AddMessage("{ffc850}Eso se hace a pie y con las manos libres. La tienda y el teletransporte s\xC3\xAD andan");
+        CSound::Play(SOUND_WRONG, 0.6f);
+        return;
+    }
     if (ms_nPage == PAGE_PEDS)
     {
         ChooseSkin(number);
@@ -428,6 +465,23 @@ static SView GetView(int page, int root, int skins, int peds, int custom)
 
     SView view;
     view.page = page;
+    if (CMenuPages::Has(page))
+    {
+        const CMenuPages::SContent content = CMenuPages::Get(page);
+        view.title = content.title;
+        view.icon = content.icon;
+        view.hue = content.hue;
+        view.footer = content.footer;
+        view.isWide = true;
+        for (const CMenuPages::SRow& line : content.aRows)
+        {
+            SRow row = MakeRow(line.key, line.name, line.icon, line.hue);
+            row.detail = line.detail;
+            row.isOff = line.isOff;
+            view.aRows.push_back(row);
+        }
+        return view;
+    }
     if (page == root)
     {
         view.title = L"ACCIONES";
@@ -438,7 +492,9 @@ static SView GetView(int page, int root, int skins, int peds, int custom)
         {
             view.aRows.push_back(MakeRow(key++, item.title, item.icon, item.hue));
         }
-        view.aRows.push_back(MakeRow(key, L"SKINS", ICON_SKINS, SKINS_HUE));
+        view.aRows.push_back(MakeRow(key++, L"SKINS", ICON_SKINS, SKINS_HUE));
+        view.aRows.push_back(MakeRow(key++, L"TELETRANSPORTE", ICON_CHAOS_PLACE, 0.55f));
+        view.aRows.push_back(MakeRow(key, L"TIENDA", ICON_CHAOS_GOOD, 0.36f));
         view.aRows.push_back(MakeRow(0, L"Parar", ICON_STOP, STOP_HUE));
     }
     else if (page == skins)
@@ -606,7 +662,7 @@ static void DrawView(const SView& view, float time, float lifetimePart, bool isC
 {
     static constexpr float LEAVING = 0.24f;
     const float unit = RsGlobal.maximumHeight / 1080.0f;
-    const float width = 430.0f * unit;
+    const float width = (view.isWide ? 540.0f : 430.0f) * unit;
     const float rowHeight = 58.0f * unit;
     const float headerHeight = 84.0f * unit;
     const float carousel = view.isPeds ? 150.0f * unit : 0.0f;
@@ -667,7 +723,7 @@ static void DrawView(const SView& view, float time, float lifetimePart, bool isC
         const float inner = rowHeight - 8.0f * unit;
         const float rowWidth = width - 28.0f * unit - lean;
         const SShapeColor bright = FromHue(row.hue, 0.8f, 1.0f, place.alpha);
-        const float strength = row.isChosen ? 0.62f : 0.30f;
+        const float strength = row.isChosen ? 0.62f : (row.isOff ? 0.13f : 0.30f);
         Shapes::Leaning(place.x, place.y, rowWidth, inner, lean * 0.7f, bright.Darker(strength).WithAlpha(0.95f * place.alpha),
             bright.Darker(strength * 0.35f).WithAlpha(0.80f * place.alpha));
         if (row.key >= 0)
@@ -756,7 +812,13 @@ static void DrawView(const SView& view, float time, float lifetimePart, bool isC
             key.alpha = place.alpha;
             CBigFont::Draw(BIG_FONT_NORMAL, std::to_wstring(row.key), key);
         }
-        const float room = width - 130.0f * unit - (row.isChosen ? 54.0f : 20.0f) * unit;
+        const float detail = row.detail.empty() ? 0.0f : CBigFont::GetSegmentsWidth(BIG_FONT_NORMAL, row.detail);
+        if (!row.detail.empty())
+        {
+            CBigFont::DrawSegments(BIG_FONT_NORMAL, (row.isOff ? L"{ff7a6a}" : L"{9aff9a}") + row.detail,
+                place.x + width - 28.0f * unit - lean - detail - 12.0f * unit, middle, place.alpha);
+        }
+        const float room = width - 130.0f * unit - (row.isChosen ? 54.0f : 20.0f) * unit - (detail > 0.0f ? detail + 14.0f * unit : 0.0f);
         const eBigFont font = CBigFont::GetSegmentsWidth(BIG_FONT_NORMAL, row.name) > room ? BIG_FONT_SMALL : BIG_FONT_NORMAL;
         CBigFont::DrawSegments(font, white + row.name, place.x + 106.0f * unit, middle, place.alpha);
     }
@@ -787,7 +849,7 @@ static void DrawView(const SView& view, float time, float lifetimePart, bool isC
     help.red = help.green = 165;
     help.blue = 185;
     help.alpha = alpha;
-    CBigFont::Draw(BIG_FONT_SMALL, L"B: cerrar", help);
+    CBigFont::Draw(BIG_FONT_SMALL, view.footer.empty() ? L"B: cerrar" : view.footer + L".  B: cerrar", help);
     CBigFont::End();
 }
 

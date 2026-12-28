@@ -1,7 +1,10 @@
 #include "stdafx.h"
 #include "CNextbot.h"
+#include "C3dShapes.h"
 #include "C3dStates.h"
+#include "CChaosAbduction.h"
 #include "CChaosActions.h"
+#include "CChaosCall.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
 #include "CChaosStrike.h"
@@ -459,6 +462,9 @@ static void CCoronas__Render_Hook()
     plugin::CallDyn(CCoronas__Render_ptr);
     DrawBots();
     CChaosStrike::DrawInWorld();
+    CChaosCall::DrawInWorld();
+    CChaosAbduction::DrawInWorld();
+    C3dShapes::Flush();
 }
 
 void CNextbot::Init()

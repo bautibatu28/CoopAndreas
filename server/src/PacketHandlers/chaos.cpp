@@ -64,3 +64,23 @@ PACKET_HANDLER(ePacketType::CHAOS_HUNT, Packets::Chaos::ChaosHunt* pChaosHunt, C
     pChaosHunt->senderPlayerid = pNetworkPlayer->m_playerId;
     GetPacketFactory().SendToAll(*pChaosHunt, pNetworkPlayer);
 }
+
+PACKET_HANDLER(ePacketType::CHAOS_PRANK, Packets::Chaos::ChaosPrank* pChaosPrank, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosPrank->senderPlayerid = pNetworkPlayer->m_playerId;
+    if (CNetworkPlayer* pTarget = CNetworkPlayerManager::GetPlayer(pChaosPrank->targetPlayerid))
+    {
+        GetPacketFactory().Send(*pChaosPrank, pTarget);
+    }
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_GAME, Packets::Chaos::ChaosGame* pChaosGame, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosGame->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosGame, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_ACTOR, Packets::Chaos::ChaosActor* pChaosActor, CNetworkPlayer* pNetworkPlayer)
+{
+    GetPacketFactory().SendToAll(*pChaosActor, pNetworkPlayer);
+}

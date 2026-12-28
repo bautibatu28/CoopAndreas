@@ -90,25 +90,35 @@ private:
     static inline uint32_t ms_nExpectedStart = 0;  // of the track, if the latency is right
 };
 
-// Everyone in the same vehicle listens to the same station
+// Everyone in the same vehicle listens to the same station. The server knows which one, and the game of each player is put back to
+// it whenever it plays something else, as many times as it is needed. Only a press of the button changes it
 class CRadioVehicleSync
 {
 public:
     static void Reset();
     static void Process();
     static void HandlePacket(const Packets::Radio::RadioVehicleStation& packet);
+    // this player has pressed "the next station" or "the previous station"
+    static void OnButton();
 
 private:
-    static int GetSettledStation();
-    static bool HasOtherPlayers(CVehicle* pVehicle);
+    struct SKnown
+    {
+        int station = 0;
+        uint32_t revision = 0;
+    };
 
-    static inline std::unordered_map<vehicleid_t, int> ms_mapStations;
+    static int GetSettledStation();
+    static void Ask(int station, bool isFirst);
+    static int GetPlayable(int station);  // without the files there is only silence instead of the own station
+
+    static inline std::unordered_map<vehicleid_t, SKnown> ms_mapStations;
     static inline vehicleid_t ms_vehicleId{};
-    static inline int ms_nTarget = 0;  // the station to switch to, 0 - none
-    static inline uint32_t ms_nTargetSince = 0;
     static inline uint32_t ms_nEnteredAt = 0;
-    static inline bool ms_bJoined = false;  // took the station of the ones who were inside
+    static inline bool ms_bButton = false;   // pressed, and the game is still tuning
+    static inline int ms_nPending = 0;       // what this player has asked for, until the server answers
+    static inline uint32_t ms_nPendingAt = 0;
+    static inline uint32_t ms_nWrongSince = 0;  // the game plays something else, 0 - it doesn't
     static inline uint32_t ms_nLastRetuneAt = 0;
-    static inline int ms_nUnconfirmed = 0;  // announced, but not received back yet
-    static inline uint32_t ms_nAnnouncedAt = 0;
+    static inline int ms_nRetunes = 0;
 };

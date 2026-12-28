@@ -21,7 +21,7 @@ bool CPools__SavePedPool_Reimpl()
 
     CPlayerPed* ped = FindPlayerPed(0);
     int pedRef = CPools::GetPedRef(ped);
-    int modelIndex = ped->m_nModelIndex;
+    int modelIndex = 0;  // CJ, the skins are chosen again after loading and the game doesn't know their models
     int pedType = ped->m_nPedType;
 
     CGenericGameStorage::_SaveDataToWorkBuffer(&pedRef,  4);

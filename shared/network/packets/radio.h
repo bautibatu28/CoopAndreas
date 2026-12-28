@@ -100,8 +100,9 @@ private:
     }
 };
 
-// somebody has switched the station of a vehicle, everyone inside follows. The server sends it back to the sender too,
-// so if two players switch it at the same time, the order of the server decides
+// The station of a vehicle belongs to the server. Somebody inside asks for another one, and only when he has pressed the button:
+// what his game plays by itself doesn't matter. The server numbers the changes and sends each of them to everybody, the sender
+// too, so if two players switch it at the same time, the last one wins for all of them
 class RadioVehicleStation : public Packet
 {
     DEFINE_PACKET_TYPE(RadioVehicleStation, ePacketType::RADIO_VEHICLE_STATION, ePacketChannel::EVENT);
@@ -110,6 +111,8 @@ public:
     playerid_t senderPlayerid{};  // set by the server
     vehicleid_t vehicleid{};
     int32_t station = RadioShared::STATION_OFF;
+    bool isFirst = false;  // client -> server: nobody has chosen anything, this is what was playing. It never replaces a choice
+    uint32_t revision = 0;  // set by the server, the bigger one is the newer one
 
 private:
     template <typename Stream>
@@ -118,6 +121,8 @@ private:
         serialize_playerid(stream, senderPlayerid);
         serialize_vehicleid(stream, vehicleid);
         serialize_int(stream, station, RadioShared::FIRST_STATION, RadioShared::STATION_OFF);
+        serialize_bool(stream, isFirst);
+        serialize_uint32(stream, revision);
         return true;
     }
 };

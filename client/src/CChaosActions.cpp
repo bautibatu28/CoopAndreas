@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosActions.h"
+#include "CChaosGames.h"
 #include "CChaosPhone.h"
 #include "CChaosStrike.h"
 #include "CChaosTools.h"
@@ -92,6 +93,11 @@ void CChaosActions::HandlePacket(const ChaosAction& packet)
         CChaosPhone::HandlePacket(packet);
         return;
     }
+    if (packet.action == ChaosShared::ACTION_MISSION_FAILED)
+    {
+        CChaosGames::LaughAtLoser();
+        return;
+    }
     if (!FindPlayerPed(0) || CCutsceneMgr::ms_running)
     {
         return;
@@ -123,6 +129,14 @@ void CChaosActions::HandlePacket(const ChaosAction& packet)
     {
         Push(pNetworkVehicle->m_pVehicle, packet.speed, packet.turn);
     }
+}
+
+void CChaosActions::OnMissionFailed()
+{
+    CChaosGames::LaughAtLoser();
+    ChaosAction packet{};
+    packet.action = ChaosShared::ACTION_MISSION_FAILED;
+    GetPacketFactory().Send(packet);
 }
 
 void CChaosActions::SetWanted(int level)

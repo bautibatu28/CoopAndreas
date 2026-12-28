@@ -20,6 +20,18 @@ enum eChaosFile
     FILE_CHOSEN_KILL,
     FILE_NEXTBOT_RACCA,
     FILE_NEXTBOT_PUNAL,
+    FILE_CALL_GIRLS,
+    FILE_CALL_FAN,
+    FILE_CALL_SURVEY,
+    FILE_CALL_HOLD,
+    FILE_CALL_DRIVER,
+    FILE_CALL_PACKAGE,
+    FILE_CALL_GARAGE,
+    FILE_CALL_ALIEN,
+    FILE_FAN,         // what he says when he comes
+    FILE_LOSER,       // somebody has lost
+    FILE_HOLD_MUSIC,
+    FILE_SAUCER,      // it is heard while it is near
     FILE_COUNT
 };
 

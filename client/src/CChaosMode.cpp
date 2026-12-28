@@ -1,13 +1,18 @@
 #include "stdafx.h"
 #include "CChaosMode.h"
+#include "CChaosAbduction.h"
 #include "CChaosActions.h"
+#include "CChaosActors.h"
 #include "CChaosCall.h"
 #include "CChaosChallenge.h"
+#include "CChaosCrew.h"
 #include "CChaosFiles.h"
+#include "CChaosGames.h"
 #include "CChaosHud.h"
 #include "CChaosHunt.h"
 #include "CChaosLobotomy.h"
 #include "CChaosPhone.h"
+#include "CChaosShield.h"
 #include "CChaosStrike.h"
 #include "CChaosTools.h"
 #include "CModLog.h"
@@ -33,6 +38,7 @@ static constexpr uint32_t EXPLOSION_REST_MS = 35000;  // at least, before the ne
 
 CChaosMode::State CChaosMode::ms_state;
 std::vector<SChaosRun> CChaosMode::ms_aRuns;
+std::vector<CChaosMode::SPrivate> CChaosMode::ms_aPrivate;
 std::map<uint32_t, int> CChaosMode::ms_votes;
 std::vector<int> CChaosMode::ms_aHistory;
 
@@ -162,6 +168,10 @@ void CChaosMode::ProcessEffects()
         {
             CChaosHud::OnStart(*pEffect);
         }
+        if (pEffect->group != CHAOS_GROUP_NONE)
+        {
+            FinishPrivate(pEffect->group);  // they would fight over the same thing
+        }
         Run(run, pEffect->pBegin, "al empezar");
         ms_aRuns.push_back(run);
     }
@@ -172,6 +182,88 @@ void CChaosMode::ProcessEffects()
         {
             Run(run, CChaosEffects::Find(run.id)->pProcess, "en el medio");
         }
+    }
+}
+
+// What another player has sent only to this one
+
+void CChaosMode::StartPrivate(int effect, uint32_t durationMs)
+{
+    if (!CChaosEffects::Find(effect) || ms_aPrivate.size() >= 6)
+    {
+        return;
+    }
+    SPrivate added;
+    added.run.id = effect;
+    added.run.seed = (static_cast<uint32_t>(rand()) << 16) ^ static_cast<uint32_t>(rand()) ^ GetTickCount();
+    added.durationMs = durationMs;
+    added.askedAt = GetTickCount();
+    ms_aPrivate.push_back(added);
+}
+
+void CChaosMode::FinishPrivate(int group)
+{
+    for (size_t i = 0; i < ms_aPrivate.size();)
+    {
+        const SChaosEffect& effect = *CChaosEffects::Find(ms_aPrivate[i].run.id);
+        if (group != CHAOS_GROUP_NONE && (effect.group != group || !ms_aPrivate[i].isRunning))
+        {
+            i++;
+            continue;
+        }
+        SPrivate finished = ms_aPrivate[i];
+        ms_aPrivate.erase(ms_aPrivate.begin() + i);
+        if (finished.isRunning)
+        {
+            Run(finished.run, effect.pEnd, "al terminar");
+        }
+    }
+}
+
+void CChaosMode::ProcessPrivate()
+{
+    static constexpr uint32_t PATIENCE_MS = 90000;
+    const bool isPaused = IsPaused();
+    for (size_t i = 0; i < ms_aPrivate.size();)
+    {
+        SPrivate& item = ms_aPrivate[i];
+        const SChaosEffect& effect = *CChaosEffects::Find(item.run.id);
+        if (item.isRunning)
+        {
+            item.run.elapsed = GetElapsed(item.run.startedAt);
+            if (isPaused || item.run.isBroken || item.run.elapsed >= item.durationMs)
+            {
+                SPrivate finished = item;
+                ms_aPrivate.erase(ms_aPrivate.begin() + i);
+                Run(finished.run, effect.pEnd, "al terminar");
+                continue;
+            }
+            Run(item.run, effect.pProcess, "en el medio");
+            i++;
+            continue;
+        }
+
+        CPlayerPed* pPed = ChaosTools::GetPlayer();
+        const auto isSameGroup = [&](int id) { return CChaosEffects::Find(id)->group == effect.group; };
+        const bool isBusy = effect.group != CHAOS_GROUP_NONE &&
+                            (std::any_of(ms_aRuns.begin(), ms_aRuns.end(), [&](const SChaosRun& run) { return isSameGroup(run.id); }) ||
+                                std::any_of(ms_aPrivate.begin(), ms_aPrivate.end(),
+                                    [&](const SPrivate& other) { return other.isRunning && isSameGroup(other.run.id); }));
+        if (isPaused || isBusy || !pPed || !ChaosTools::IsOutside(pPed) || CChaosAbduction::IsHappening() || CChaosGames::IsPlaying())
+        {
+            if (GetTickCount() - item.askedAt > PATIENCE_MS)
+            {
+                ms_aPrivate.erase(ms_aPrivate.begin() + i);
+                continue;
+            }
+            i++;
+            continue;
+        }
+        item.isRunning = true;
+        item.run.startedAt = g_serverTime;
+        item.run.elapsed = 0;
+        Run(item.run, effect.pBegin, "al empezar");
+        i++;
     }
 }
 
@@ -261,7 +353,7 @@ bool CChaosMode::StartRandom()
     // the calls, the games and the pictures which chase the players are what everybody waits for
     std::vector<int> aSpecial;
     std::copy_if(aIds.begin(), aIds.end(), std::back_inserter(aSpecial),
-        [](int id) { return CChaosEffects::Find(id)->group == CHAOS_GROUP_CALL || (id >= 148 && id <= 162); });
+        [](int id) { return CChaosEffects::Find(id)->group == CHAOS_GROUP_CALL || (id >= 148 && id <= 175); });
     const std::vector<int>& aChosen = !aSpecial.empty() && rand() % 5 == 0 ? aSpecial : aIds;
     const int id = aChosen[rand() % aChosen.size()];
     Start(id);
@@ -406,7 +498,8 @@ bool CChaosMode::AddCompanion()
 {
     // they cover the whole screen, take the players away, or are a game which needs all the attention
     static constexpr int aLonely[] = {
-        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 150, 158, 159, CChaosHunt::EFFECT, CChaosEffects::EFFECT_THREE_AT_ONCE};
+        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 150, 158, 159, 170, 171, 172, 173, 174, 175,
+        CChaosHunt::EFFECT, CChaosEffects::EFFECT_THREE_AT_ONCE};
     static constexpr uint32_t LONG_MS = 12000;
     const int maxShort = ms_state.power == POWER_CALM ? 2 : 3;
     const int maxDeadly = 2 + ms_state.power;
@@ -742,7 +835,7 @@ bool CChaosMode::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     bool isRepeat = (lParam & (1 << 30)) != 0;
     if (message == WM_KEYDOWN && !isRepeat && CNetwork::m_bAuthenticated && !CChat::m_bInputActive &&
-        !FrontEndMenuManager.m_bMenuActive && CChaosCall::HandleKey(static_cast<char>(wParam)))
+        !FrontEndMenuManager.m_bMenuActive && (CChaosGames::HandleKey(static_cast<int>(wParam)) || CChaosCall::HandleKey(static_cast<char>(wParam))))
     {
         return true;
     }
@@ -832,6 +925,9 @@ void CChaosMode::Stop()
     ms_nExplosionLeft = 0;
     ms_nExtraLeft = 0;
     ms_bWasEnabled = false;
+    FinishPrivate(CHAOS_GROUP_NONE);
+    CChaosCrew::Reset();
+    CChaosActors::Reset();
     CChaosPhone::Reset();
     CChaosStrike::Reset();
     CChaosHud::Reset();
@@ -842,15 +938,22 @@ void CChaosMode::Process()
 {
     CChaosEffects::BeginFrame();
     ChaosTools::SetPower(ms_state.enabled ? ms_state.power : POWER_CALM);
+    CChaosShield::SetActive(ms_state.enabled || !ms_aPrivate.empty());
+    CChaosCall::RememberVehicle();
     if (CLocalPlayer::m_bIsHost)
     {
         ProcessHost();
     }
     ProcessEffects();
+    ProcessPrivate();
+    CChaosActors::Process();
+    CChaosCrew::Process();
     CChaosEffects::EndFrame();
+    CRainbowHud::SetAlways(ms_state.enabled && !IsPaused());
     CRainbowHud::Process();
     CChaosActions::Process();
     CChaosStrike::Process();
+    CChaosShield::Process();
     CChaosPhone::Process();
 
     if (ms_state.enabled != ms_bWasEnabled)

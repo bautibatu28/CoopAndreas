@@ -110,6 +110,7 @@ void CRadioStationManager::SendAllTo(CNetworkPlayer* pNetworkPlayer)
         Packets::Radio::RadioVehicleStation packet{};
         packet.vehicleid = pNetworkVehicle->m_vehicleId;
         packet.station = pNetworkVehicle->m_nRadioStation;
+        packet.revision = pNetworkVehicle->m_nRadioRevision;
         GetPacketFactory().Send(packet, pNetworkPlayer);
     }
 }

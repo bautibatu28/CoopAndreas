@@ -17,6 +17,7 @@ public:
     // one of them would spoil the other one
     static bool AreEnemies(int effect, int other);
 
+    static bool IsHappening();
     static bool IsHiddenOnMap(const playerid_t& playerid);
     static bool IsWantedOnMap(const playerid_t& playerid);
 

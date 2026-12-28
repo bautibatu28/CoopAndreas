@@ -1,3 +1,4 @@
+#include "CAccounts.h"
 #include "CNetworkPlayerManager.h"
 #include "CRTTBroadcastManager.h"
 #include "CRadioStationManager.h"
@@ -56,6 +57,7 @@ bool CNetwork::Init(unsigned short port)
     {
         CServerTime::Update();
         CRTTBroadcastManager::Update();
+        CAccounts::Process();
 
         while (enet_host_service(pENetHost, &eNetEvent, 1) > 0)
         {
@@ -131,6 +133,7 @@ void CNetwork::HandlePlayerDisconnected(ENetEvent& event)
     CNetworkObjectManager::RemoveAllHostedAndNotify(pNetworkPlayer);
 
     CRadioStationManager::HandlePlayerDisconnected(pNetworkPlayer);
+    CAccounts::Save();
     CNetworkPlayerManager::Remove(pNetworkPlayer);
 
     Packets::System::PlayerDisconnected playerDisconnected{};
@@ -345,6 +348,7 @@ void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::Playe
     }
 
     CRadioStationManager::SendAllTo(pNewNetworkPlayer);
+    CAccounts::SendTo(pNewNetworkPlayer);
 
     CNetworkPlayerManager::AssignHostToFirstPlayer();
 }

@@ -10,6 +10,7 @@ public:
     static void PushVehicle(CVehicle* pVehicle, const CVector& speed, const CVector& turn);
     static void Explode(const CVector& position);
     static void ExplodeVehicle(CVehicle* pVehicle);
+    static void OnMissionFailed();  // of the host, somebody laughs at everybody
 
     static void HandlePacket(const Packets::Chaos::ChaosAction& packet);
 

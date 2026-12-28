@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosHunt.h"
+#include "CChaosAbduction.h"
 #include "CChaosHitmen.h"
 #include "CChaosHud.h"
 #include "CChaosMode.h"
@@ -91,7 +92,16 @@ static std::wstring GetMoneyText(int money)
 bool CChaosHunt::AreEnemies(int effect, int other)
 {
     static constexpr int aSpoiling[] = {
-        35, 36, 38, 48, 49, 73, 88, 89, 114, 118, 130, 132, 133, 148, 149, 150, 158, 159, CChaosEffects::EFFECT_THREE_AT_ONCE};
+        35, 36, 38, 48, 49, 73, 88, 89, 114, 118, 130, 132, 133, 148, 149, 150, 158, 159, 170, 171, 172, 173, 174, 175,
+        CChaosEffects::EFFECT_THREE_AT_ONCE};
+    // the saucer takes everybody to another place, nothing else can move them then or hold their hands
+    if (effect == CChaosAbduction::EFFECT || other == CChaosAbduction::EFFECT)
+    {
+        static constexpr int aBusy[] = {24, 28, 29, 88, 89, 107, 108, 116, 132, 133, 148, 149, 150, 158, 159, 171, 172, 173, 174};
+        const SChaosEffect* pBusy = CChaosEffects::Find(effect == CChaosAbduction::EFFECT ? other : effect);
+        return pBusy && (pBusy->group == CHAOS_GROUP_PLACE || pBusy->group == CHAOS_GROUP_SKIN || pBusy->id == EFFECT ||
+                            std::find(std::begin(aBusy), std::end(aBusy), pBusy->id) != std::end(aBusy));
+    }
     if (effect != EFFECT && other != EFFECT)
     {
         return false;
@@ -100,6 +110,9 @@ bool CChaosHunt::AreEnemies(int effect, int other)
     return pOther && (pOther->group == CHAOS_GROUP_CALL ||
                          std::find(std::begin(aSpoiling), std::end(aSpoiling), pOther->id) != std::end(aSpoiling));
 }
+
+bool CChaosHunt::IsHappening()
+{ return bActive; }
 
 bool CChaosHunt::IsHiddenOnMap(const playerid_t& playerid)
 { return bActive && playerid == wanted && current.elapsed >= SPIN_MS && (!bStarted || nPhase == HUNT_HIDING); }

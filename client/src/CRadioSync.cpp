@@ -21,6 +21,7 @@ static constexpr uint32_t WRONG_TRACK_GRACE_MS = 1500;
 
 // Seeking makes a pause of about a second, so it isn't worth doing for a smaller difference
 static constexpr int32_t MAX_DRIFT_MS = 280;
+static constexpr int32_t FAR_AWAY_MS = 2500;
 
 static constexpr uint32_t SAMPLE_INTERVAL_MS = 150;
 static constexpr int32_t MAX_DISAGREEMENT_MS = 150;
@@ -607,8 +608,11 @@ void CRadioSync::Follow(SManager& manager, SStation& station)
     // > 0 - we are late
     const int32_t drift = TimeDiff(measured, timeline.startedAt);
 
-    if (std::abs(drift) > MAX_DRIFT_MS && g_serverTime - ms_nLastResyncAt > GetResyncCooldown() && !IsPaused())
+    // somebody who had the game paused is far behind, he shouldn't have to wait because of the previous attempts
+    const uint32_t cooldown = std::abs(drift) > FAR_AWAY_MS ? RESYNC_COOLDOWNS_MS[0] : GetResyncCooldown();
+    if (std::abs(drift) > MAX_DRIFT_MS && g_serverTime - ms_nLastResyncAt > cooldown && !IsPaused())
     {
+        CModLog::Write("Radio: ibas %d ms %s que los demas, lo acomodo", std::abs(drift), drift > 0 ? "atras" : "adelante");
         Resync(manager);
     }
 }
@@ -684,13 +688,27 @@ void CRadioSync::Process()
     Lead(manager, station);
 }
 
+static const char* GetStationName(int station)
+{
+    static const char* aNames[] = {"?", "Playback FM", "K-Rose", "K-DST", "Bounce FM", "SF-UR", "Radio Los Santos", "Radio X", "CSR 103.9",
+        "K-Jah West", "Master Sounds 98.3", "WCTR", "la radio propia", "apagada"};
+    return station > 0 && station < static_cast<int>(std::size(aNames)) ? aNames[station] : aNames[0];
+}
+
+static uint32_t GetNow()
+{ return std::max(g_serverTime, 1u); }
+
 void CRadioVehicleSync::Reset()
 {
     ms_mapStations.clear();
     ms_vehicleId = vehicleid_t();
-    ms_nTarget = 0;
-    ms_nUnconfirmed = 0;
+    ms_bButton = false;
+    ms_nPending = 0;
+    ms_nWrongSince = 0;
 }
+
+void CRadioVehicleSync::OnButton()
+{ ms_bButton = true; }
 
 // 0 - the radio is being tuned or there is no radio
 int CRadioVehicleSync::GetSettledStation()
@@ -709,18 +727,8 @@ int CRadioVehicleSync::GetSettledStation()
     return 0;
 }
 
-bool CRadioVehicleSync::HasOtherPlayers(CVehicle* pVehicle)
-{
-    for (CNetworkPlayer* pNetworkPlayer : CNetworkPlayerManager::m_pPlayers)
-    {
-        CPlayerPed* pPed = pNetworkPlayer->m_pPed;
-        if (pPed && pPed->m_nPedFlags.bInVehicle && pPed->m_pVehicle == pVehicle)
-        {
-            return true;
-        }
-    }
-    return false;
-}
+int CRadioVehicleSync::GetPlayable(int station)
+{ return station == RadioShared::STATION_USER_TRACKS && !COwnRadio::IsAvailable() ? RadioShared::STATION_OFF : station; }
 
 void CRadioVehicleSync::HandlePacket(const Packets::Radio::RadioVehicleStation& packet)
 {
@@ -728,42 +736,31 @@ void CRadioVehicleSync::HandlePacket(const Packets::Radio::RadioVehicleStation& 
     {
         return;
     }
+    SKnown& known = ms_mapStations[packet.vehicleid];
+    if (known.station != 0 && TimeDiff(packet.revision, known.revision) <= 0)
+    {
+        return;  // there is a newer one already
+    }
+    known.station = packet.station;
+    known.revision = packet.revision;
 
     const bool isMine = packet.senderPlayerid == CNetworkPlayerManager::m_localPlayerId;
-    const bool isInside = packet.vehicleid == ms_vehicleId;
-
-    if (isMine)
+    if (packet.vehicleid == ms_vehicleId)
     {
-        if (isInside && ms_nUnconfirmed > 0)
+        // while our own change is on its way, this one is older: the server will send ours after it
+        if (isMine && packet.station == ms_nPending)
         {
-            ms_nUnconfirmed--;
+            ms_nPending = 0;
         }
-        return;
-    }
-
-    // Our own change is still on its way, so the server will send it to everyone after this one
-    if (isInside && ms_nUnconfirmed > 0)
-    {
-        return;
-    }
-
-    // Without the files there is only silence instead of the own station. Don't make the others leave it
-    int station = packet.station;
-    if (station == RadioShared::STATION_USER_TRACKS && !COwnRadio::IsAvailable())
-    {
-        station = RadioShared::STATION_OFF;
-        if (isInside)
+        ms_nWrongSince = 0;
+        ms_nLastRetuneAt = 0;
+        ms_nRetunes = 0;
+        if (!isMine && GetPlayable(packet.station) != packet.station)
         {
             COwnRadio::TellThatFileIsMissing();
         }
-    }
-    ms_mapStations[packet.vehicleid] = station;
-
-    if (isInside)
-    {
-        ms_nTarget = station;
-        ms_nTargetSince = g_serverTime;
-        ms_nLastRetuneAt = 0;
+        CNetworkPlayer* pSender = CNetworkPlayerManager::GetPlayer(packet.senderPlayerid);
+        CModLog::Write("Radio: %s puso %s", isMine ? "vos" : (pSender ? pSender->GetName().c_str() : "alguien"), GetStationName(packet.station));
         return;
     }
 
@@ -771,17 +768,31 @@ void CRadioVehicleSync::HandlePacket(const Packets::Radio::RadioVehicleStation& 
     CNetworkVehicle* pNetworkVehicle = CNetworkVehicleManager::GetVehicle(packet.vehicleid);
     if (pNetworkVehicle && pNetworkVehicle->m_pVehicle)
     {
-        pNetworkVehicle->m_pVehicle->m_vehicleAudio.m_settings.m_nRadioID = static_cast<eRadioID>(station);
+        pNetworkVehicle->m_pVehicle->m_vehicleAudio.m_settings.m_nRadioID = static_cast<eRadioID>(GetPlayable(packet.station));
     }
+}
+
+void CRadioVehicleSync::Ask(int station, bool isFirst)
+{
+    ms_nPending = station;
+    ms_nPendingAt = GetNow();
+    ms_nWrongSince = 0;
+
+    Packets::Radio::RadioVehicleStation packet{};
+    packet.vehicleid = ms_vehicleId;
+    packet.station = station;
+    packet.isFirst = isFirst;
+    GetPacketFactory().Send(packet);
 }
 
 void CRadioVehicleSync::Process()
 {
-    static constexpr uint32_t TARGET_TIMEOUT_MS = 15000;
-    static constexpr uint32_t RETUNE_INTERVAL_MS = 5000;
-    static constexpr uint32_t CONFIRM_TIMEOUT_MS = 3000;
-    static constexpr uint32_t JOIN_TIME_MS = 5000;       // the others may be seen inside a bit later than they have got in
-    static constexpr uint32_t ANNOUNCE_DELAY_MS = 1500;
+    static constexpr uint32_t ANSWER_TIMEOUT_MS = 4000;
+    static constexpr uint32_t DRIVER_DELAY_MS = 1500;     // before he says what was playing in a vehicle that nobody knows
+    static constexpr uint32_t PASSENGER_DELAY_MS = 4000;  // the driver says it first
+    static constexpr uint32_t WRONG_TIME_MS = 300;
+    static constexpr uint32_t RETUNE_INTERVAL_MS = 3500;  // the game itself needs about two seconds
+    static constexpr uint32_t MAX_RETUNE_INTERVAL_MS = 14000;
 
     CPlayerPed* pLocalPed = FindPlayerPed(0);
     CVehicle* pVehicle = pLocalPed && pLocalPed->m_nPedFlags.bInVehicle ? pLocalPed->m_pVehicle : nullptr;
@@ -790,91 +801,85 @@ void CRadioVehicleSync::Process()
     if (!pNetworkVehicle || pVehicle->m_vehicleAudio.m_settings.m_nRadioType != RADIO_CIVILIAN)
     {
         ms_vehicleId = vehicleid_t();
-        ms_nTarget = 0;
-        ms_nUnconfirmed = 0;
+        ms_nPending = 0;
+        ms_bButton = false;
         return;
     }
 
+    const uint32_t now = GetNow();
     if (pNetworkVehicle->m_vehicleId != ms_vehicleId)
     {
         ms_vehicleId = pNetworkVehicle->m_vehicleId;
-        ms_nTarget = 0;
-        ms_nUnconfirmed = 0;
-        ms_nEnteredAt = g_serverTime;
-        ms_bJoined = false;
+        ms_nEnteredAt = now;
+        ms_nPending = 0;
+        ms_nWrongSince = 0;
+        ms_nLastRetuneAt = 0;
+        ms_nRetunes = 0;
+        ms_bButton = false;
     }
-
-    const bool hasJustEntered = g_serverTime - ms_nEnteredAt < JOIN_TIME_MS;
-    if (!ms_bJoined && ms_nUnconfirmed == 0 && hasJustEntered)
+    if (ms_nPending != 0 && now - ms_nPendingAt > ANSWER_TIMEOUT_MS)
     {
-        // got in to somebody, listen to what they are listening
-        auto it = ms_mapStations.find(ms_vehicleId);
-        if (it != ms_mapStations.end() && HasOtherPlayers(pVehicle))
-        {
-            ms_bJoined = true;
-            ms_nTarget = it->second;
-            ms_nTargetSince = g_serverTime;
-            ms_nLastRetuneAt = 0;
-        }
+        ms_nPending = 0;  // the server doesn't know this vehicle
     }
 
-    if (ms_nUnconfirmed > 0 && g_serverTime - ms_nAnnouncedAt > CONFIRM_TIMEOUT_MS)
-    {
-        ms_nUnconfirmed = 0;
-    }
-
+    // it is still tuning, or the game doesn't let it play now
     const int station = GetSettledStation();
-
-    if (ms_nTarget != 0)
+    if (!RadioShared::IsSharedVehicleStation(station))
     {
-        if (station == ms_nTarget)
+        ms_nWrongSince = 0;
+        return;
+    }
+
+    const auto it = ms_mapStations.find(ms_vehicleId);
+    const int known = it != ms_mapStations.end() ? it->second.station : 0;
+    const int wanted = GetPlayable(ms_nPending != 0 ? ms_nPending : known);
+
+    if (ms_bButton)
+    {
+        ms_bButton = false;
+        if (GetPlayable(station) != station)
         {
-            ms_nTarget = 0;
+            COwnRadio::TellThatFileIsMissing();
         }
-        else if (station == 0)
+        else if (station != wanted)
         {
-            ms_nTargetSince = g_serverTime;  // it is still tuning, or the game doesn't let it play yet
+            Ask(station, false);
+            return;
         }
-        else if (g_serverTime - ms_nTargetSince > TARGET_TIMEOUT_MS)
+    }
+
+    if (wanted == 0)
+    {
+        const bool isDriver = pVehicle->m_pDriver == pLocalPed;
+        if (now - ms_nEnteredAt > (isDriver ? DRIVER_DELAY_MS : PASSENGER_DELAY_MS) && now - ms_nPendingAt > ANSWER_TIMEOUT_MS &&
+            GetPlayable(station) == station)
         {
-            // couldn't switch it, don't make the others switch back to ours
-            ms_nTarget = 0;
-            ms_mapStations[ms_vehicleId] = station;
-        }
-        else if (ms_nLastRetuneAt == 0 || g_serverTime - ms_nLastRetuneAt > RETUNE_INTERVAL_MS)
-        {
-            Retune(ms_nTarget);
-            ms_nLastRetuneAt = std::max(g_serverTime, 1u);
+            Ask(station, true);
         }
         return;
     }
 
-    if (!RadioShared::IsSharedVehicleStation(station) ||
-        (station == RadioShared::STATION_USER_TRACKS && !COwnRadio::IsAvailable()))
+    if (station == wanted)
+    {
+        ms_nWrongSince = 0;
+        ms_nRetunes = 0;
+        return;
+    }
+    if (ms_nWrongSince == 0)
+    {
+        ms_nWrongSince = now;
+    }
+    // it never gives up, it only tries more seldom
+    const uint32_t interval = std::min(RETUNE_INTERVAL_MS * (1 + ms_nRetunes / 3), MAX_RETUNE_INTERVAL_MS);
+    if (now - ms_nWrongSince < WRONG_TIME_MS || (ms_nLastRetuneAt != 0 && now - ms_nLastRetuneAt < interval))
     {
         return;
     }
-
-    // Two who get in at the same time each have a station of their own: the one of the driver stays
-    const bool isPassenger = pVehicle->m_pDriver != pLocalPed;
-    if (isPassenger && !ms_bJoined && hasJustEntered)
+    if (ms_nRetunes < 4)
     {
-        return;
+        CModLog::Write("Radio: suena %s y va %s, la cambio", GetStationName(station), GetStationName(wanted));
     }
-
-    auto it = ms_mapStations.find(ms_vehicleId);
-    if (it != ms_mapStations.end() &&
-        (it->second == station || (!ms_bJoined && g_serverTime - ms_nEnteredAt < ANNOUNCE_DELAY_MS)))
-    {
-        return;
-    }
-
-    ms_mapStations[ms_vehicleId] = station;
-    ms_nUnconfirmed++;
-    ms_nAnnouncedAt = g_serverTime;
-
-    Packets::Radio::RadioVehicleStation packet{};
-    packet.vehicleid = ms_vehicleId;
-    packet.station = station;
-    GetPacketFactory().Send(packet);
+    Retune(wanted);
+    ms_nLastRetuneAt = now;
+    ms_nRetunes++;
 }

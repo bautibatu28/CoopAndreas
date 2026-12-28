@@ -17,12 +17,26 @@ PACKET_HANDLER(ePacketType::RADIO_VEHICLE_STATION, Packets::Radio::RadioVehicleS
         return;
     }
 
-    if (auto pNetworkVehicle = CNetworkVehicleManager::GetVehicle(pRadioVehicleStation->vehicleid))
+    static uint32_t nRevision = 0;
+    CNetworkVehicle* pNetworkVehicle = CNetworkVehicleManager::GetVehicle(pRadioVehicleStation->vehicleid);
+    if (!pNetworkVehicle)
     {
-        pNetworkVehicle->m_nRadioStation = static_cast<uint8_t>(pRadioVehicleStation->station);
-        pRadioVehicleStation->senderPlayerid = pNetworkPlayer->m_playerId;
-        GetPacketFactory().SendToAll(*pRadioVehicleStation);
+        return;
     }
+    if (pRadioVehicleStation->isFirst && pNetworkVehicle->m_nRadioStation != 0)
+    {
+        // somebody was faster, tell him what it is
+        pRadioVehicleStation->station = pNetworkVehicle->m_nRadioStation;
+        pRadioVehicleStation->revision = pNetworkVehicle->m_nRadioRevision;
+        pRadioVehicleStation->senderPlayerid = playerid_t();
+        GetPacketFactory().Send(*pRadioVehicleStation, pNetworkPlayer);
+        return;
+    }
+    pNetworkVehicle->m_nRadioStation = static_cast<uint8_t>(pRadioVehicleStation->station);
+    pNetworkVehicle->m_nRadioRevision = ++nRevision;
+    pRadioVehicleStation->revision = nRevision;
+    pRadioVehicleStation->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pRadioVehicleStation);
 }
 
 PACKET_HANDLER(ePacketType::OWN_RADIO_CLOCK, Packets::Radio::OwnRadioClock* pOwnRadioClock, CNetworkPlayer* pNetworkPlayer)

@@ -2,6 +2,7 @@
 #include "network/packet_types.h"
 #include "stdafx.h"
 #include <CAimSync.h>
+#include <CWallet.h>
 #include <CEntryExitTransitionSync.h>
 #include <CProjectileInfo.h>
 
@@ -230,6 +231,11 @@ PACKET_HANDLER(ePacketType::ADD_PROJECTILE, Packets::Players::AddProjectile* pAd
     {
         CAimSync::ApplyLocalContext();
     }
+}
+
+PACKET_HANDLER(ePacketType::PLAYER_ACCOUNT, Packets::Players::PlayerAccount* pPlayerAccount)
+{
+    CWallet::HandlePacket(*pPlayerAccount);
 }
 
 PACKET_HANDLER(ePacketType::PLAYER_STATS, Packets::Players::PlayerStats* pPlayerStats)

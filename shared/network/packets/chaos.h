@@ -41,6 +41,7 @@ enum eAction
     ACTION_EXPLODE_VEHICLE,
     ACTION_ROCKET,  // it falls from the sky, everybody sees it before it explodes
     ACTION_PHONE,   // what the player does with his phone, repeated while he has it in the hand
+    ACTION_MISSION_FAILED,  // somebody laughs at everybody
     ACTION_COUNT
 };
 
@@ -81,6 +82,44 @@ enum eHuntPhase
     HUNT_PHASE_COUNT
 };
 static constexpr int MAX_HUNT_MS = 200000;
+
+// what a player can pay for, so that it happens to another one
+enum ePrank
+{
+    PRANK_GIRLS,
+    PRANK_ROCKETS,
+    PRANK_CONTROLS,
+    PRANK_DRUNK,
+    PRANK_SKY,
+    PRANK_WANTED,
+    PRANK_SLEEPY,
+    PRANK_RANDOM,
+    PRANK_COUNT
+};
+
+// the small games for money, and the ones who have already got out of the laboratory
+enum eGame
+{
+    GAME_DUEL,
+    GAME_PENALTIES,
+    GAME_TUG,
+    GAME_BIKES,
+    GAME_HORSES,
+    GAME_ESCAPE,
+    GAME_COUNT
+};
+static constexpr int MAX_GAME_SIDE = 63;
+static constexpr int MAX_GAME_TURN = 65535;
+static constexpr int MAX_GAME_VALUE = 1000000000;
+
+// the pedestrians who have a role
+enum eActor
+{
+    ACTOR_FAN,    // he doesn't stop talking
+    ACTOR_ALIEN,  // it only looks like one
+    ACTOR_COUNT
+};
+static constexpr int MAX_ACTOR_VARIANT = 7;
 
 // false - it has been spoiled on the way, or somebody is joking
 template <typename Stream>
@@ -248,6 +287,10 @@ private:
             serialize_int(stream, phone, 0, ChaosShared::PHONE_COUNT - 1);
             return true;
         }
+        if (action == ChaosShared::ACTION_MISSION_FAILED)
+        {
+            return true;
+        }
         if (action != ChaosShared::ACTION_EXPLODE && action != ChaosShared::ACTION_ROCKET)
         {
             serialize_vehicleid(stream, vehicleid);
@@ -387,6 +430,84 @@ private:
         {
             serialize_playerid(stream, killerPlayerid);
         }
+        return true;
+    }
+};
+
+// player -> server -> the one to whom it has to happen. The server sends it only to him
+class ChaosPrank : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosPrank, ePacketType::CHAOS_PRANK, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    playerid_t targetPlayerid{};
+    int32_t prank = ChaosShared::PRANK_GIRLS;
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_playerid(stream, targetPlayerid);
+        serialize_int(stream, prank, 0, ChaosShared::PRANK_COUNT - 1);
+        return true;
+    }
+};
+
+// player -> everyone: what he does in one of the small games. What the numbers mean depends on the game
+class ChaosGame : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosGame, ePacketType::CHAOS_GAME, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    uint32_t startedAt = 0;  // of the effect
+    int32_t game = ChaosShared::GAME_DUEL;
+    int32_t side = 0;
+    int32_t turn = 0;
+    int32_t values[4]{};
+    bool finished = false;
+    int32_t prize = 0;  // what the loser has paid, he says it himself
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_uint32(stream, startedAt);
+        serialize_int(stream, game, 0, ChaosShared::GAME_COUNT - 1);
+        serialize_int(stream, side, 0, ChaosShared::MAX_GAME_SIDE);
+        serialize_int(stream, turn, 0, ChaosShared::MAX_GAME_TURN);
+        for (int32_t& value : values)
+        {
+            serialize_int(stream, value, -ChaosShared::MAX_GAME_VALUE, ChaosShared::MAX_GAME_VALUE);
+        }
+        serialize_bool(stream, finished);
+        serialize_int(stream, prize, 0, ChaosShared::MAX_PONG_PRIZE);
+        return true;
+    }
+};
+
+// whoever moves a pedestrian -> everyone, repeated while he plays that role
+class ChaosActor : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosActor, ePacketType::CHAOS_ACTOR, ePacketChannel::EVENT);
+
+public:
+    pedid_t pedid{};
+    int32_t actor = ChaosShared::ACTOR_FAN;
+    int32_t variant = 0;
+    uint32_t startedAt = 0;  // server time, of what he says
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_pedid(stream, pedid);
+        serialize_int(stream, actor, 0, ChaosShared::ACTOR_COUNT - 1);
+        serialize_int(stream, variant, 0, ChaosShared::MAX_ACTOR_VARIANT);
+        serialize_uint32(stream, startedAt);
         return true;
     }
 };

@@ -17,6 +17,7 @@ static constexpr int LIKE_MODEL = 7;       // MALE01, the custom ones behave lik
 static constexpr int LAST_MODEL = 19999;   // the game has nothing after 18630
 static constexpr int FIRST_MODEL = 18700;
 static constexpr size_t MAX_SKINS = 64;
+static constexpr size_t MAX_HIDDEN = 8;
 static constexpr long MAX_FILE = 64 * 1024 * 1024;
 static constexpr int FREE_TXD_SLOTS = 16;  // not less, the game needs some of them
 
@@ -32,15 +33,16 @@ struct SCustomSkin
     RwRaster* pFace = nullptr;
 };
 
-static std::vector<SCustomSkin> aCustomSkins;
+static std::vector<SCustomSkin> aCustomSkins;  // the last ones aren't shown in the menu
+static int nHidden = 0;
 
-static std::wstring GetFolder()
+static std::wstring GetFolder(const wchar_t* folderName)
 {
     wchar_t path[MAX_PATH]{};
     GetModuleFileNameW(nullptr, path, MAX_PATH - 1);
     std::wstring folder = path;
     size_t slash = folder.find_last_of(L"\\/");
-    return folder.substr(0, slash == std::wstring::npos ? 0 : slash + 1) + L"CoopAndreas\\skins\\";
+    return folder.substr(0, slash == std::wstring::npos ? 0 : slash + 1) + L"CoopAndreas\\" + folderName + L"\\";
 }
 
 static std::vector<uint8_t> ReadWholeFile(const std::wstring& path)
@@ -83,18 +85,12 @@ static uint32_t GetNameHash(const std::wstring& name)
     return hash != 0 ? hash : 1;
 }
 
-void CCustomSkins::Find()
+// in the order of the names
+static void AddFolder(const std::wstring& folder, const wchar_t* pattern, size_t maxCount)
 {
-    static bool bDone = false;
-    if (bDone)
-    {
-        return;
-    }
-    bDone = true;
-
-    const std::wstring folder = GetFolder();
+    std::vector<SCustomSkin> aFound;
     WIN32_FIND_DATAW found{};
-    HANDLE hFind = FindFirstFileW((folder + L"*.dff").c_str(), &found);
+    HANDLE hFind = FindFirstFileW((folder + pattern).c_str(), &found);
     if (hFind == INVALID_HANDLE_VALUE)
     {
         return;
@@ -110,12 +106,29 @@ void CCustomSkins::Find()
         skin.name = file.substr(0, file.size() - 4);
         skin.path = folder + skin.name;
         skin.hash = GetNameHash(skin.name);
-        aCustomSkins.push_back(skin);
-    } while (aCustomSkins.size() < MAX_SKINS && FindNextFileW(hFind, &found));
+        aFound.push_back(skin);
+    } while (aFound.size() < maxCount && FindNextFileW(hFind, &found));
     FindClose(hFind);
 
-    std::sort(aCustomSkins.begin(), aCustomSkins.end(),
+    std::sort(aFound.begin(), aFound.end(),
         [](const SCustomSkin& a, const SCustomSkin& b) { return GetLowerCase(a.name) < GetLowerCase(b.name); });
+    aCustomSkins.insert(aCustomSkins.end(), aFound.begin(), aFound.end());
+}
+
+void CCustomSkins::Find()
+{
+    static bool bDone = false;
+    if (bDone)
+    {
+        return;
+    }
+    bDone = true;
+
+    AddFolder(GetFolder(L"skins"), L"*.dff", MAX_SKINS);
+    const size_t visible = aCustomSkins.size();
+    // the ones of the laboratory
+    AddFolder(GetFolder(L"caos"), L"alien*.dff", MAX_HIDDEN);
+    nHidden = static_cast<int>(aCustomSkins.size() - visible);
 
     int model = LAST_MODEL;
     for (size_t i = 0; i < aCustomSkins.size();)
@@ -126,6 +139,7 @@ void CCustomSkins::Find()
         }
         if (model < FIRST_MODEL)
         {
+            nHidden = std::max(nHidden - static_cast<int>(aCustomSkins.size() - i), 0);
             aCustomSkins.resize(i);
             break;
         }
@@ -134,11 +148,14 @@ void CCustomSkins::Find()
         std::replace(skin.name.begin(), skin.name.end(), L'_', L' ');
         skin.name[0] = static_cast<wchar_t>(skin.name[0] >= L'a' && skin.name[0] <= L'z' ? skin.name[0] - 32 : skin.name[0]);
     }
-    CModLog::Write("Skins propias: %d", static_cast<int>(aCustomSkins.size()));
+    CModLog::Write("Skins propias: %d, aliens: %d", GetCount(), nHidden);
 }
 
 int CCustomSkins::GetCount()
-{ return static_cast<int>(aCustomSkins.size()); }
+{ return static_cast<int>(aCustomSkins.size()) - nHidden; }
+
+int CCustomSkins::GetAlien(int variant)
+{ return nHidden > 0 ? GetCount() + variant % nHidden : -1; }
 
 const std::wstring& CCustomSkins::GetName(int index)
 { return aCustomSkins[index].name; }
@@ -154,7 +171,7 @@ bool CCustomSkins::HasFailed(int index)
 
 int CCustomSkins::FindByModel(int model)
 {
-    for (int i = 0; i < GetCount(); i++)
+    for (int i = 0; i < static_cast<int>(aCustomSkins.size()); i++)
     {
         if (aCustomSkins[i].model == model)
         {
@@ -166,7 +183,7 @@ int CCustomSkins::FindByModel(int model)
 
 int CCustomSkins::FindByHash(uint32_t hash)
 {
-    for (int i = 0; i < GetCount(); i++)
+    for (int i = 0; i < static_cast<int>(aCustomSkins.size()); i++)
     {
         if (aCustomSkins[i].hash == hash)
         {

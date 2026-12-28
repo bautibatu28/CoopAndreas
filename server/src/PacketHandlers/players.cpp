@@ -1,6 +1,7 @@
 #include "network/packets/players.h"
 #include "network/packet_types.h"
 #include "stdafx.h"
+#include "CAccounts.h"
 #include "network/packet_handler.h"
 
 PACKET_HANDLER(
@@ -83,3 +84,7 @@ PACKET_HANDLER(ePacketType::REBUILD_PLAYER, Packets::Players::RebuildPlayer* pRe
     GetPacketFactory().SendToAll(*pRebuildPlayer, pNetworkPlayer);
 }
 
+PACKET_HANDLER(ePacketType::PLAYER_ACCOUNT, Packets::Players::PlayerAccount* pPlayerAccount, CNetworkPlayer* pNetworkPlayer)
+{
+    CAccounts::Handle(*pPlayerAccount, pNetworkPlayer);
+}

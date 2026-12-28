@@ -1,7 +1,11 @@
 #include "stdafx.h"
 #include "CChaosEffects.h"
+#include "CChaosShield.h"
 #include "CAutoCoop.h"
+#include "CChaosAbduction.h"
 #include "CChaosActions.h"
+#include "CChaosActors.h"
+#include "CChaosGames.h"
 #include "CChaosCall.h"
 #include "CChaosChallenge.h"
 #include "CChaosHunt.h"
@@ -1002,7 +1006,7 @@ static const SChaosEffect aEffects[] = {
     {71, L"Pantalla de celular", 25 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_PHONE},
     {72, L"Cartel que rebota", 25 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_BOUNCING_BOX},
     {73, L"Sin mapa ni nada", 40 * S, CHAOS_GROUP_NONE, false, nullptr, ProcessNoHud, EndNoHud},
-    {74, L"Misi\u00F3n superada (mentira)", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionPassed, nullptr, nullptr},
+    {74, L"\u00A1Misi\u00F3n superada!", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionPassed, nullptr, nullptr},
     {76, L"C\u00E1mara de costado", 25 * S, CHAOS_GROUP_CAMERA, false, BeginRoll, nullptr, EndRoll, ROLL_SIDEWAYS},
     {77, L"C\u00E1mara trompo", 15 * S, CHAOS_GROUP_CAMERA, false, BeginRoll, nullptr, EndRoll, ROLL_SPINNING},
     {81, L"Colores al rev\u00E9s", 25 * S, CHAOS_GROUP_SCREEN, false, BeginScreen, nullptr, EndScreen, SCREEN_NEGATIVE},
@@ -1036,7 +1040,7 @@ static const SChaosEffect aEffects[] = {
         WEAPON_EXTINGUISHER},
     {125, L"Peatones con minigun", 25 * S, CHAOS_GROUP_PEDS, true, BeginAngryPeds, ProcessAngryPeds, EndAngryPeds,
         WEAPON_MINIGUN},
-    {131, L"Misi\u00F3n fallada (mentira)", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionFailed, nullptr, nullptr},
+    {131, L"Misi\u00F3n fallada", 0, CHAOS_GROUP_NONE, false, BeginFakeMissionFailed, nullptr, nullptr},
     {CChaosEffects::EFFECT_THREE_AT_ONCE, L"\u00A1Tres a la vez!", 0, CHAOS_GROUP_NONE, false, nullptr, nullptr, nullptr},
     {CChaosEffects::EFFECT_EXPLOSION, L"\u00A1Explosi\u00F3n de caos!", static_cast<uint32_t>(CSoundSynth::ALARM_SECONDS * S),
         CHAOS_GROUP_NONE, false, nullptr, nullptr, nullptr},
@@ -1051,7 +1055,8 @@ static const std::vector<SChaosEffect>& GetTable()
         const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
         aTable.insert(aTable.end(), pExtra, pExtra + count);
         for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll, CChaosWatch::GetAll, CChaosChallenge::GetAll,
-                 CChaosPong::GetAll, CChaosLobotomy::GetAll, CChaosStrike::GetAll, CChaosHunt::GetAll})
+                 CChaosPong::GetAll, CChaosLobotomy::GetAll, CChaosStrike::GetAll, CChaosHunt::GetAll,
+                 CChaosGames::GetAll, CChaosAbduction::GetAll})
         {
             const SChaosEffect* pMore = getAll(count);
             aTable.insert(aTable.end(), pMore, pMore + count);
@@ -1251,6 +1256,7 @@ void CChaosEffects::Init()
     patch::RedirectCall(0x5E77FC, CPed__Render_NightVision_Hook);
     patch::RedirectCall(0x5E780A, CPed__Render_Hook);
 
+    CChaosShield::Init();
     CChaosExtra::Init();
     CChaosSky::Init();
     CNextbot::Init();
@@ -1336,7 +1342,8 @@ void CChaosEffects::ModifyControls()
     CPad* pPad = CPad::GetPad(0);
     CChaosExtra::ReadControls(pPad);
     CChaosChallenge::ReadControls(pPad);
-    if (CChaosWatch::HoldControls(pPad) || CChaosPong::HoldControls(pPad))
+    if (CChaosWatch::HoldControls(pPad) || CChaosPong::HoldControls(pPad) || CChaosGames::HoldControls(pPad) ||
+        CChaosAbduction::HoldControls(pPad))
     {
         return;
     }
@@ -1555,6 +1562,9 @@ void CChaosEffects::DrawScreen()
         CChaosSky::Draw();
         CChaosLobotomy::Draw();
         CChaosPong::Draw();
+        CChaosGames::Draw();
+        CChaosAbduction::Draw();
+        CChaosActors::Draw();
         CChaosExtra::Draw();
         CChaosChallenge::Draw();
         CChaosHunt::Draw();

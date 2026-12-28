@@ -1,0 +1,20 @@
+#pragma once
+
+#include "network/packets/chaos.h"
+
+// The pedestrians who have a role in an event: the fan, who doesn't stop talking while he is alive, and the aliens, who only look
+// like that. Whoever moves one of them tells it to the others from time to time, so everybody sees and hears the same
+class CChaosActors
+{
+public:
+    // of this player
+    static void Cast(CPed* pPed, int actor, int variant = 0);  // ChaosShared::eActor
+
+    static void HandlePacket(const Packets::Chaos::ChaosActor& packet);
+    static void Process();
+    static void Reset();
+    static void Draw();  // what the closest one is saying
+
+    // how loud something is from there
+    static void PlaceSound(int clip, const CVector& position, float maxDistance, float volume);
+};

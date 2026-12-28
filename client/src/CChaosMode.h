@@ -29,6 +29,9 @@ public:
     // it doesn't last until its end. Only the host can do it, the others get it from him
     static void FinishEarly(int effect, uint32_t startedAt);
 
+    // only for this player, also when the mode is off. It waits until it is possible
+    static void StartPrivate(int effect, uint32_t durationMs);
+
     static void HandlePacket(const Packets::Chaos::ChaosModeState& packet);
     static void HandlePacket(const Packets::Chaos::ChaosVote& packet);
 
@@ -39,6 +42,8 @@ private:
     static void ProcessHost();
     static void ProcessEffects();
     static void FinishAll();
+    static void ProcessPrivate();
+    static void FinishPrivate(int group);  // CHAOS_GROUP_NONE - all of them
     static void Run(SChaosRun& run, SChaosEffect::Function function, const char* what);
 
     static void HandleCommand(const std::wstring& arguments);
@@ -61,6 +66,15 @@ private:
 
     static void Vote(int option);
     static void CountVotes();
+
+    struct SPrivate
+    {
+        SChaosRun run;
+        uint32_t durationMs = 0;
+        uint32_t askedAt = 0;  // GetTickCount
+        bool isRunning = false;
+    };
+    static std::vector<SPrivate> ms_aPrivate;
 
     static State ms_state;
     static std::vector<SChaosRun> ms_aRuns;

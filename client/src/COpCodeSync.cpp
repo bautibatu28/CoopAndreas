@@ -37,6 +37,8 @@
 #include <Commands/CCustomCommandMgr.h>
 #include "CEntryExitMarkerSync.h"
 #include "CShopGuard.h"
+#include "CAutosave.h"
+#include "CChaosActions.h"
 #include "CRadarSync.h"
 #include "COnscreenTimerSync.h"
 #include <CTaskSequenceSync.h>
@@ -1116,6 +1118,12 @@ static unsigned char __cdecl ProcessCommand(CRunningScript* pScript, CScriptGuar
     CAutoCoop::AfterCommand(pScript, opcode);
     CTeamPlay::AfterCommand(pScript, opcode);
     CShopGuard::AfterCommand(pScript, opcode, lastText);
+    CAutosave::AfterCommand(opcode);
+    if (opcode == COMMAND_PRINT_BIG && CLocalPlayer::m_bIsHost && CNetwork::m_bAuthenticated && pScript->m_bIsMission &&
+        _stricmp(lastText, "M_FAIL") == 0)
+    {
+        CChaosActions::OnMissionFailed();
+    }
     BuildAndSendOpcode();
     return result;
 }

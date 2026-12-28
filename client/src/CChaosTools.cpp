@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosTools.h"
+#include "CChaosShield.h"
 #include "CChaosSync.h"
 #include "CUnicode.h"
 #include "network/packets/chaos.h"
@@ -381,15 +382,12 @@ CVehicle* ChaosTools::CreateVehicle(int model, const CVector& position, float he
 
 void ChaosTools::Explode(const CVector& position)
 {
-    // CExplosion::AddExplosion of the SDK sends a pointer to the position, but the game wants the position itself
-    plugin::Call<0x736A50, CEntity*, CEntity*, int, CVector, unsigned int, unsigned char, float, unsigned char>(
-        nullptr, nullptr, EXPLOSION_GRENADE, position, 0, 1, 0.6f, 0);
+    CChaosShield::Explode(EXPLOSION_GRENADE, position, 0.6f);
 }
 
 void ChaosTools::ExplodeRocket(const CVector& position)
 {
-    plugin::Call<0x736A50, CEntity*, CEntity*, int, CVector, unsigned int, unsigned char, float, unsigned char>(
-        nullptr, nullptr, EXPLOSION_ROCKET, position, 0, 1, 1.1f, 0);
+    CChaosShield::Explode(EXPLOSION_ROCKET, position, 1.1f);
 }
 
 CVector ChaosTools::GetGround(CVector position)

@@ -19,7 +19,8 @@
 static constexpr const wchar_t* aNames[FILE_COUNT] = {
     L"llamada-racca", L"llamada-gemidos", L"llamada-pizarra", L"llamada-ayudador", L"llamada-banco", L"llamada-premio",
     L"llamada-pizza", L"llamada-mama", L"llamada-ejercito", L"llamada-deuda", L"llamada-elegido", L"elegido-matalo", L"racca",
-    L"punal"};
+    L"punal", L"llamada-chicas", L"llamada-fan", L"llamada-encuesta", L"llamada-espera", L"llamada-remis", L"llamada-paquete",
+    L"llamada-taller", L"llamada-ovni", L"fan", L"perdiste", L"espera-musica", L"ovni"};
 static constexpr int PICTURE_SIZE = 512;
 static constexpr int PICTURE_LEVELS = 4;
 static constexpr size_t MAX_CLIP_SECONDS = 180;

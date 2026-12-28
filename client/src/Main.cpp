@@ -36,8 +36,11 @@
 #include <CIntoxication.h>
 #include <CInteractionSync.h>
 #include <CSkinSync.h>
+#include <CChaosCall.h>
 #include <CChaosEffects.h>
+#include <CAutosave.h>
 #include <CChaosMode.h>
+#include <CWallet.h>
 #include <CChaosSync.h>
 #include <CModLog.h>
 #include <CScriptGuard.h>
@@ -113,7 +116,9 @@ public:
             CNetworkAnimQueue::Process();
             CEntryExitTransitionSync::Process();
             CDiscordRPCMgr::Update();
-            CDebugVehicleSpawner::Process();
+#ifdef _DEBUG
+            CDebugVehicleSpawner::Process();  // it is a cheat too
+#endif
             CIntoxication::Process();
             COwnRadio::Process();
 
@@ -257,6 +262,8 @@ public:
                 CShopGuard::Process();
                 CAutoCoop::Process();
                 CTeamPlay::Process();
+                CWallet::Process();
+                CAutosave::Process();
                 CChaosMode::Process();
                 CFirstPerson::Process();
 
@@ -293,6 +300,7 @@ public:
         {
             CScriptGuard::Draw("los jugadores en el mapa", CNetworkPlayerMapPin::Process);
             CScriptGuard::Draw("las marcas en el mapa", CNetworkPlayerWaypoint::Process);
+            CScriptGuard::Draw("la marca del paquete", CChaosCall::DrawOnMap);
         };
         Events::drawingEvent += []
         {

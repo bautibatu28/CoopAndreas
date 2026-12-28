@@ -2,6 +2,7 @@
 #include "CChaosChallenge.h"
 #include "CChaosActions.h"
 #include "CChaosFiles.h"
+#include "CChaosGames.h"
 #include "CChaosHud.h"
 #include "CChaosMode.h"
 #include "CChaosPhone.h"
@@ -133,6 +134,10 @@ static void SetPhase(int phase)
     }
     else if (phase == CHALLENGE_FAILED)
     {
+        if (IsMine())
+        {
+            CChaosGames::LaughAtLoser();
+        }
         CChaosHud::Announce(IsMine() ? L"\u00A1Corr\u00E9!" : L"\u00A1" + GetName(chosen) + L" no cumpli\u00F3!");
         CSound::Play(SOUND_WRONG);
         CSound::Play(SOUND_IMPACT);

@@ -1,5 +1,9 @@
 #include "stdafx.h"
+#include "CChaosAbduction.h"
 #include "CChaosActions.h"
+#include "CChaosActors.h"
+#include "CChaosGames.h"
+#include "CChaosPranks.h"
 #include "CChaosChallenge.h"
 #include "CChaosHunt.h"
 #include "CChaosMode.h"
@@ -51,4 +55,24 @@ PACKET_HANDLER(ePacketType::CHAOS_PONG, Packets::Chaos::ChaosPong* pChaosPong)
 PACKET_HANDLER(ePacketType::CHAOS_HUNT, Packets::Chaos::ChaosHunt* pChaosHunt)
 {
     CChaosHunt::HandlePacket(*pChaosHunt);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_PRANK, Packets::Chaos::ChaosPrank* pChaosPrank)
+{
+    CChaosPranks::HandlePacket(*pChaosPrank);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_GAME, Packets::Chaos::ChaosGame* pChaosGame)
+{
+    if (pChaosGame->game == ChaosShared::GAME_ESCAPE)
+    {
+        CChaosAbduction::HandlePacket(*pChaosGame);
+        return;
+    }
+    CChaosGames::HandlePacket(*pChaosGame);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_ACTOR, Packets::Chaos::ChaosActor* pChaosActor)
+{
+    CChaosActors::HandlePacket(*pChaosActor);
 }

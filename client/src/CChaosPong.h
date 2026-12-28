@@ -14,4 +14,5 @@ public:
     static bool HoldControls(CPad* pPad);
     static void HandlePacket(const Packets::Chaos::ChaosPong& packet);
     static void Draw();
+    static bool IsPlaying();  // this player
 };

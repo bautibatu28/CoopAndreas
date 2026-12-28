@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosPong.h"
+#include "CChaosGames.h"
 #include "CChaosHud.h"
 #include "CChaosMode.h"
 #include "CChaosTools.h"
@@ -147,6 +148,10 @@ static void Finish()
     }
     CChaosHud::Announce(winner == nSide ? L"\u00A1Ganaste!" : L"\u00A1Gan\u00F3 " + GetPlayerName(winner) + L"!");
     CSound::Play(winner == nSide || nSide == NOBODY ? SOUND_START : SOUND_WRONG);
+    if (nSide != NOBODY && winner != nSide)
+    {
+        CChaosGames::LaughAtLoser();
+    }
 
     int& money = CWorld::Players[0].m_nMoney;
     if (bComputer)
@@ -353,6 +358,9 @@ static void EndPong(SChaosRun&)
     bPlaying = false;
     nSide = NOBODY;
 }
+
+bool CChaosPong::IsPlaying()
+{ return bPlaying && nSide != NOBODY; }
 
 bool CChaosPong::HoldControls(CPad* pPad)
 {

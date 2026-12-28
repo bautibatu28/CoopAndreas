@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosExtra.h"
+#include "CChaosActions.h"
 #include "CChaosHud.h"
 #include "CChaosSync.h"
 #include "CChaosTools.h"
@@ -8,6 +9,7 @@
 #include "CUnicode.h"
 #include "UI/CBigFont.h"
 #include <CCoronas.h>
+#include <Fx_c.h>
 #include <cHandlingDataMgr.h>
 #include <deque>
 #include <map>
@@ -259,53 +261,257 @@ static void EndIce(SChaosRun&)
     aTraction.clear();
 }
 
-// Spinning tops. The game turns a vehicle less than 90 degrees per frame, no matter how fast it is, and near that it would look
-// as if it stood still. This is about eight turns per second, the fastest that is still seen as a blur
+// Spinning tops, like the toys: they look for each other, bounce with sparks, push whoever stands in the way, lose their parts and
+// in the end they blow up.
+//
+// The game turns a vehicle less than 90 degrees per frame, no matter how fast it is, and near that it would look as if it stood
+// still. This is about eight turns per second, the fastest that is still seen as a blur
 static constexpr float TOP_SPEED = 1.25f;
 static constexpr float TOP_DISTANCE = 90.0f;
+static constexpr float TOP_RUN = 0.36f;      // how fast it looks for the others, 50 is one meter per second
+static constexpr float TOP_BOUNCE = 0.58f;
+static constexpr int TOP_LIVES = 9;          // hits until it blows up
+
+struct STop
+{
+    bool wasProof = false;
+    int lives = TOP_LIVES;
+    uint32_t hitAt = 0;  // GetTickCount
+    CVector run;         // where it wants to go
+};
 
 static bool bTops = false;
 static bool bTopCamera = false;
 static CVector vecTopCamera;           // relative to the vehicle
-static std::map<int, bool> aTops;      // handle -> it was already collision proof
+static std::map<int, STop> aTops;      // by the handle
+static uint32_t nTouchedByTopAt = 0;
+
+static float GetRadius(CVehicle* pVehicle)
+{
+    const CColModel* pColModel = CModelInfo::ms_modelInfoPtrs[pVehicle->m_nModelIndex]->m_pColModel;
+    return pColModel ? std::clamp(pColModel->m_boundSphere.m_fRadius, 1.0f, 7.0f) : 2.4f;
+}
+
+static CVector GetFlatDirection(const CVector& from, const CVector& to)
+{
+    CVector way(to.x - from.x, to.y - from.y, 0.0f);
+    const float length = sqrtf(way.x * way.x + way.y * way.y);
+    if (length < 0.05f)
+    {
+        const float angle = GetRandom(0.0f, 6.28f);
+        return CVector(cosf(angle), sinf(angle), 0.0f);
+    }
+    return CVector(way.x / length, way.y / length, 0.0f);
+}
+
+static void BounceTop(CVehicle* pVehicle, STop& top, const CVector& away, bool isDriven)
+{
+    top.hitAt = GetTickCount();
+    pVehicle->m_vecMoveSpeed = CVector(away.x * TOP_BOUNCE, away.y * TOP_BOUNCE, 0.09f);
+    top.run = CVector(away.x * TOP_RUN, away.y * TOP_RUN, 0.0f);
+
+    const CVector position = pVehicle->GetPosition();
+    const float radius = GetRadius(pVehicle);
+    CVector place(position.x - away.x * radius * 0.8f, position.y - away.y * radius * 0.8f, position.z + 0.2f);
+    CVector direction(-away.y, away.x, 0.5f);
+    g_fx.AddSparks(place, direction, 12.0f, 26, CVector(0.0f, 0.0f, 0.0f), 0, 0.9f, 1.0f);
+    const float distance = GetDistance(position, TheCamera.GetPosition());
+    if (distance < 60.0f)
+    {
+        CSound::Play(SOUND_IMPACT, 0.7f * (1.0f - distance / 60.0f), GetRandom(1.1f, 1.5f));
+    }
+
+    // it breaks a bit more each time
+    top.lives--;
+    const int handle = CPools::GetVehicleRef(pVehicle);
+    if (CUtil::GetVehicleType(pVehicle) == VEHICLE_AUTOMOBILE)
+    {
+        Command<Commands::POP_CAR_DOOR>(handle, rand() % 6, 1);
+        Command<Commands::POP_CAR_PANEL>(handle, rand() % 7, 1);
+    }
+    pVehicle->m_fHealth = std::max(pVehicle->m_fHealth - 65.0f, 300.0f);
+    if (top.lives <= 0 && !isDriven)
+    {
+        CChaosActions::ExplodeVehicle(pVehicle);
+    }
+}
 
 static void BeginSpinningTops(SChaosRun&)
 {
     aTops.clear();
     bTops = true;
     bTopCamera = false;
+    nTouchedByTopAt = 0;
     // they take off a bit, otherwise the ground would throw them away
     ForEachOwnVehicle(TOP_DISTANCE, [](CVehicle* pVehicle) { Launch(pVehicle, 0.05f); });
 }
 
+// where the one who drives it wants to go, as he sees it
+static bool GetWantedWay(CVector& way)
+{
+    const CControllerState& state = controls;
+    float ahead = (state.ButtonCross != 0 ? 1.0f : 0.0f) - (state.ButtonSquare != 0 ? 1.0f : 0.0f);
+    float aside = state.LeftStickX / 128.0f;
+    if (fabsf(ahead) < 0.1f && fabsf(aside) < 0.1f)
+    {
+        return false;
+    }
+    CVector front = TheCamera.m_mCameraMatrix.up;
+    const float length = std::max(sqrtf(front.x * front.x + front.y * front.y), 0.01f);
+    front = CVector(front.x / length, front.y / length, 0.0f);
+    way = CVector(front.x * ahead + front.y * aside, front.y * ahead - front.x * aside, 0.0f);
+    return true;
+}
+
+// the closest one to crash into: another vehicle or somebody who is walking
+static CVector ChooseTopWay(CVehicle* pVehicle)
+{
+    const CVector position = pVehicle->GetPosition();
+    CVector best = position;
+    float bestDistance = 55.0f;
+    for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
+    {
+        CVehicle* pOther = pNetworkVehicle->m_pVehicle;
+        if (pOther && pOther != pVehicle && pOther->m_matrix && !IsTrain(pOther) && pOther->m_nStatus != STATUS_WRECKED)
+        {
+            const float distance = GetDistance(pOther->GetPosition(), position);
+            if (distance < bestDistance && fabsf(pOther->GetPosition().z - position.z) < 5.0f)
+            {
+                bestDistance = distance;
+                best = pOther->GetPosition();
+            }
+        }
+    }
+    for (const auto& player : GetPlayers())
+    {
+        const float distance = GetDistance(player.second->GetPosition(), position) * 0.8f;
+        if (!IsInVehicle(player.second) && IsOutside(player.second) && distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = player.second->GetPosition();
+        }
+    }
+    return GetFlatDirection(position, best);
+}
+
+// true - it has just bounced
+static bool CheckTopCrash(CVehicle* pVehicle, STop& top, bool isDriven)
+{
+    static constexpr uint32_t PAUSE_MS = 420;
+    if (top.hitAt != 0 && GetTickCount() - top.hitAt < PAUSE_MS)
+    {
+        return false;
+    }
+    const CVector position = pVehicle->GetPosition();
+    const float radius = GetRadius(pVehicle);
+    for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
+    {
+        CVehicle* pOther = pNetworkVehicle->m_pVehicle;
+        if (!pOther || pOther == pVehicle || !pOther->m_matrix || IsTrain(pOther))
+        {
+            continue;
+        }
+        const CVector other = pOther->GetPosition();
+        if (fabsf(other.z - position.z) < 2.5f && GetDistance(other, position) < (radius + GetRadius(pOther)) * 0.86f)
+        {
+            BounceTop(pVehicle, top, GetFlatDirection(other, position), isDriven);
+            return true;
+        }
+    }
+    // a wall has stopped it
+    const float wanted = sqrtf(top.run.x * top.run.x + top.run.y * top.run.y);
+    const CVector& speed = pVehicle->m_vecMoveSpeed;
+    if (wanted > 0.12f && pVehicle->m_fDamageIntensity > 0.0f && speed.x * top.run.x + speed.y * top.run.y < wanted * wanted * 0.35f)
+    {
+        const float turn = GetRandom(-0.8f, 0.8f);
+        const CVector back(-top.run.x / wanted, -top.run.y / wanted, 0.0f);
+        BounceTop(pVehicle, top, CVector(back.x * cosf(turn) - back.y * sinf(turn), back.x * sinf(turn) + back.y * cosf(turn), 0.0f), isDriven);
+        return true;
+    }
+    return false;
+}
+
+// this player is on foot and one of them has reached him
+static void CheckTouchedByTop(CPlayerPed* pPlayer)
+{
+    if (IsInVehicle(pPlayer) || !IsOutside(pPlayer) || (nTouchedByTopAt != 0 && GetTickCount() - nTouchedByTopAt < 1300))
+    {
+        return;
+    }
+    const CVector position = pPlayer->GetPosition();
+    for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
+    {
+        CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
+        if (!pVehicle || !pVehicle->m_matrix || IsTrain(pVehicle) || pVehicle->m_nStatus == STATUS_WRECKED ||
+            fabsf(pVehicle->m_vecTurnSpeed.z) < 0.1f)
+        {
+            continue;
+        }
+        const CVector center = pVehicle->GetPosition();
+        if (fabsf(center.z - position.z) > 2.5f || GetDistance(center, position) > GetRadius(pVehicle) * 0.8f + 0.7f)
+        {
+            continue;
+        }
+        nTouchedByTopAt = std::max<uint32_t>(GetTickCount(), 1);
+        const CVector away = GetFlatDirection(center, position);
+        ProtectFromFall(3000);
+        Launch(pPlayer, 0.2f);
+        pPlayer->m_vecMoveSpeed.x = away.x * 0.38f;
+        pPlayer->m_vecMoveSpeed.y = away.y * 0.38f;
+        pPlayer->m_fHealth = std::max(pPlayer->m_fHealth - 14.0f, 1.0f);
+        CSound::Play(SOUND_IMPACT, 0.9f, 0.9f);
+        return;
+    }
+}
+
 static void ProcessSpinningTops(SChaosRun& run)
 {
-    static constexpr float MAX_DRIFT = 0.45f;
-
     const float step = GetStep();
     const float seconds = run.elapsed / 1000.0f;
     const float speed = std::min(0.12f + seconds * 0.8f, TOP_SPEED) * (Roll(run, 1) % 2 == 0 ? 1.0f : -1.0f);
+    CPlayerPed* pPlayer = GetPlayer();
+    CVehicle* pDriven = pPlayer ? GetDrivenVehicle(pPlayer) : nullptr;
     ForEachOwnVehicle(TOP_DISTANCE,
         [&](CVehicle* pVehicle)
         {
+            const bool isDriven = pVehicle == pDriven;
+            const auto result = aTops.emplace(CPools::GetVehicleRef(pVehicle), STop());
+            STop& top = result.first->second;
+            if (result.second)
+            {
+                top.wasProof = pVehicle->m_nPhysicalFlags.bCollisionProof != 0;
+            }
             WakeUp(pVehicle);
-            aTops.emplace(CPools::GetVehicleRef(pVehicle), pVehicle->m_nPhysicalFlags.bCollisionProof != 0);
             pVehicle->m_nPhysicalFlags.bCollisionProof = 1;
+            if (seconds > 1.2f)
+            {
+                CheckTopCrash(pVehicle, top, isDriven);
+                if (pVehicle->m_nStatus == STATUS_WRECKED)
+                {
+                    return;
+                }
+            }
             pVehicle->m_vecTurnSpeed = CVector(0.0f, 0.0f, speed);
 
-            CVector& drift = pVehicle->m_vecMoveSpeed;
-            drift = drift * std::max(1.0f - 0.03f * step, 0.0f);
-            const float length = sqrtf(drift.x * drift.x + drift.y * drift.y);
-            if (length > MAX_DRIFT)
+            CVector& move = pVehicle->m_vecMoveSpeed;
+            const bool isFlying = top.hitAt != 0 && GetTickCount() - top.hitAt < 350;
+            if (!isFlying && seconds > 0.8f)
             {
-                drift.x *= MAX_DRIFT / length;
-                drift.y *= MAX_DRIFT / length;
+                CVector way;
+                if (!isDriven || !GetWantedWay(way))
+                {
+                    way = ChooseTopWay(pVehicle);
+                }
+                const float part = 1.0f - expf(-0.045f * step);
+                move.x += (way.x * TOP_RUN - move.x) * part;
+                move.y += (way.y * TOP_RUN - move.y) * part;
+                top.run = CVector(move.x, move.y, 0.0f);
             }
-            drift.z = std::clamp(drift.z, -0.02f, 0.05f) + GRAVITY * step;
+            move.z = std::clamp(move.z, -0.03f, 0.1f) + GRAVITY * step;
+            move.z -= (move.z > 0.02f ? 0.006f : 0.0f) * step;  // what has jumped comes down
         });
 
     // the ones of the others, between two of their messages
-    CPlayerPed* pPlayer = GetPlayer();
     for (CNetworkVehicle* pNetworkVehicle : CNetworkVehicleManager::m_pVehicles)
     {
         CVehicle* pVehicle = pNetworkVehicle->m_pVehicle;
@@ -316,6 +522,10 @@ static void ProcessSpinningTops(SChaosRun& run)
             pVehicle->m_vecTurnSpeed.z = speed;
         }
     }
+    if (pPlayer && seconds > 1.2f)
+    {
+        CheckTouchedByTop(pPlayer);
+    }
     ProtectFromFall(3000);
 }
 
@@ -325,7 +535,7 @@ static void EndSpinningTops(SChaosRun&)
     {
         if (CVehicle* pVehicle = CPools::GetVehicle(top.first))
         {
-            pVehicle->m_nPhysicalFlags.bCollisionProof = top.second ? 1 : 0;
+            pVehicle->m_nPhysicalFlags.bCollisionProof = top.second.wasProof ? 1 : 0;
             pVehicle->m_vecTurnSpeed = pVehicle->m_vecTurnSpeed * 0.05f;
         }
     }
@@ -1384,7 +1594,7 @@ static const SChaosEffect aEffects[] = {
     {99, L"Ruedas gigantes", 45 * S, CHAOS_GROUP_VEHICLE_LOOK, false, BeginVehicleLook, nullptr, EndVehicleLook,
         LOOK_BIG_WHEELS},
     {100, L"Pista de hielo", 30 * S, CHAOS_GROUP_NONE, false, BeginIce, nullptr, EndIce},
-    {101, L"Autos trompo", 9 * S, CHAOS_GROUP_VEHICLES, true, BeginSpinningTops, ProcessSpinningTops, EndSpinningTops},
+    {101, L"\u00A1Beyblades!", 20 * S, CHAOS_GROUP_VEHICLES, true, BeginSpinningTops, ProcessSpinningTops, EndSpinningTops},
     {102, L"Autos sin peso", 18 * S, CHAOS_GROUP_VEHICLES, false, BeginWeightless, ProcessWeightless, nullptr},
     {103, L"Turbo a fondo", 35 * S, CHAOS_GROUP_VEHICLES, false, nullptr, ProcessTurbo, nullptr},
     {104, L"Se clavan todos los autos", 7 * S, CHAOS_GROUP_VEHICLES, false, nullptr, ProcessStuck, nullptr},
