@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "CChaosHunt.h"
 
 CVector2D GetPlayerMarkerPosition()
 {
@@ -50,6 +51,16 @@ void CNetworkPlayerMapPin::Process()
 		if (CWorld::PlayerInFocus == -1)
 			continue;
 
+		// the others look for him
+		if (CChaosHunt::IsHiddenOnMap(player->m_playerId))
+			continue;
+		const bool isWanted = CChaosHunt::IsWantedOnMap(player->m_playerId);
+		const bool isBlinking = isWanted && GetTickCount() % 700 < 350;
+		const float size = isWanted ? (isBlinking ? 8.5f : 7.0f) : 5.0f;
+		CRGBA color = player->m_pPed->IsHidden() ? CRGBA{ 50, 50, 50, 255 } : CRGBA{ 255, 255, 255, 255 };
+		if (isWanted)
+			color = isBlinking ? CRGBA{ 255, 150, 40, 255 } : CRGBA{ 255, 25, 25, 255 };
+
 		CVector2D pos = GetPlayerMarkerPosition();
 		float angle = CalculateMarkerAngle(player);
 
@@ -58,9 +69,9 @@ void CNetworkPlayerMapPin::Process()
 			pos.x,
 			pos.y,
 			angle,
-			5 * RsGlobal.maximumWidth / 640,
-			5 * RsGlobal.maximumHeight / 360,
-			player->m_pPed->IsHidden() ? CRGBA{ 50, 50, 50, 255 } : CRGBA{ 255, 255, 255, 255 }
+			size * RsGlobal.maximumWidth / 640,
+			size * RsGlobal.maximumHeight / 360,
+			color
 		);
 	}
 

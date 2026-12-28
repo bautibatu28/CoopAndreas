@@ -58,3 +58,9 @@ PACKET_HANDLER(ePacketType::CHAOS_PONG, Packets::Chaos::ChaosPong* pChaosPong, C
     pChaosPong->senderPlayerid = pNetworkPlayer->m_playerId;
     GetPacketFactory().SendToAll(*pChaosPong, pNetworkPlayer);
 }
+
+PACKET_HANDLER(ePacketType::CHAOS_HUNT, Packets::Chaos::ChaosHunt* pChaosHunt, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosHunt->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosHunt, pNetworkPlayer);
+}

@@ -5,6 +5,7 @@
 #include "CChaosChallenge.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
+#include "CChaosHunt.h"
 #include "CChaosLobotomy.h"
 #include "CChaosPhone.h"
 #include "CChaosStrike.h"
@@ -187,7 +188,7 @@ bool CChaosMode::IsAvailable(int id, bool ignoreHistory)
     for (int i = 0; i < ms_state.activeCount; i++)
     {
         const SChaosEffect* pActive = CChaosEffects::Find(ms_state.active[i].effect);
-        if (ms_state.active[i].effect == id ||
+        if (ms_state.active[i].effect == id || CChaosHunt::AreEnemies(ms_state.active[i].effect, id) ||
             (pActive && pActive->group != CHAOS_GROUP_NONE && pActive->group == pEffect->group))
         {
             return false;
@@ -260,10 +261,11 @@ bool CChaosMode::StartRandom()
     // the calls, the games and the pictures which chase the players are what everybody waits for
     std::vector<int> aSpecial;
     std::copy_if(aIds.begin(), aIds.end(), std::back_inserter(aSpecial),
-        [](int id) { return CChaosEffects::Find(id)->group == CHAOS_GROUP_CALL || (id >= 148 && id <= 161); });
+        [](int id) { return CChaosEffects::Find(id)->group == CHAOS_GROUP_CALL || (id >= 148 && id <= 162); });
     const std::vector<int>& aChosen = !aSpecial.empty() && rand() % 5 == 0 ? aSpecial : aIds;
-    Start(aChosen[rand() % aChosen.size()]);
-    StartExtra();
+    const int id = aChosen[rand() % aChosen.size()];
+    Start(id);
+    StartExtra(id);
     ms_nUntilExplosion--;
     ms_state.nextVoteAt = g_serverTime + ms_state.intervalMs;
     ms_bChanged = true;
@@ -307,8 +309,9 @@ void CChaosMode::FinishVote()
     }
     if (!aWinners.empty())
     {
-        Start(aWinners[rand() % aWinners.size()]);
-        StartExtra();
+        const int id = aWinners[rand() % aWinners.size()];
+        Start(id);
+        StartExtra(id);
         ms_nUntilExplosion--;
     }
 }
@@ -359,7 +362,7 @@ void CChaosMode::Start(int id)
 }
 
 // When it is heavy, they don't come alone
-void CChaosMode::StartExtra()
+void CChaosMode::StartExtra(int id)
 {
     ms_nExtraLeft = 0;
     if (ms_state.power == POWER_HEAVY)
@@ -370,7 +373,8 @@ void CChaosMode::StartExtra()
     {
         ms_nExtraLeft = 1 + rand() % 2;
     }
-    ms_nExtraAt = g_serverTime + EXTRA_STEP_MS;
+    // after the poster has gone away
+    ms_nExtraAt = g_serverTime + (id == CChaosHunt::EFFECT ? 9000 : EXTRA_STEP_MS);
 }
 
 int CChaosMode::GetExplosionSize()
@@ -402,7 +406,7 @@ bool CChaosMode::AddCompanion()
 {
     // they cover the whole screen, take the players away, or are a game which needs all the attention
     static constexpr int aLonely[] = {
-        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 150, 158, 159, CChaosEffects::EFFECT_THREE_AT_ONCE};
+        6, 48, 49, 70, 82, 83, 84, 88, 89, 130, 132, 150, 158, 159, CChaosHunt::EFFECT, CChaosEffects::EFFECT_THREE_AT_ONCE};
     static constexpr uint32_t LONG_MS = 12000;
     const int maxShort = ms_state.power == POWER_CALM ? 2 : 3;
     const int maxDeadly = 2 + ms_state.power;

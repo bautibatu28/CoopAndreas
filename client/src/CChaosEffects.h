@@ -33,6 +33,7 @@ enum eChaosGroup
     CHAOS_GROUP_VEHICLE_LOOK,
     CHAOS_GROUP_SKY,
     CHAOS_GROUP_CALL,
+    CHAOS_GROUP_HUNT,
 };
 
 struct SChaosEffect

@@ -291,8 +291,12 @@ void CChaosHud::OnStart(const SChaosEffect& effect)
 {
     const float now = GetTime();
     const eMood mood = GetMood(effect);
-    AddAnnouncement(effect.name, mood == MOOD_BAD ? PALETTE_FIRE : mood == MOOD_GOOD ? PALETTE_FRESH : PALETTE_RAINBOW, 2.3f);
-    aAnnouncements.back().effect = effect.id;
+    // the poster says it
+    if (effect.group != CHAOS_GROUP_HUNT)
+    {
+        AddAnnouncement(effect.name, mood == MOOD_BAD ? PALETTE_FIRE : mood == MOOD_GOOD ? PALETTE_FRESH : PALETTE_RAINBOW, 2.3f);
+        aAnnouncements.back().effect = effect.id;
+    }
     Glow(GetHue(effect), 0.42f);
     AddParticles(26, 1.0f);
     const float power = ChaosTools::GetPower();
@@ -630,7 +634,8 @@ static SCardLayout GetPlace(const SShownCard& state, float now)
     SCardLayout place;
     place.height = fCardHeight;
     place.nameWidth = CBigFont::GetWidth(BIG_FONT_NORMAL, effect.name);
-    place.seconds = effect.durationMs != 0 ? static_cast<int>((state.card.lifetime - std::min(state.card.elapsed, state.card.lifetime) + 999) / 1000) : 0;
+    // the hunt has a clock of its own
+    place.seconds = effect.durationMs != 0 && effect.group != CHAOS_GROUP_HUNT ? static_cast<int>((state.card.lifetime - std::min(state.card.elapsed, state.card.lifetime) + 999) / 1000) : 0;
     place.width = place.nameWidth + (place.seconds > 0 ? 154.0f : 100.0f) * unit;
 
     const float entering = EaseOutBack(GetPart(now - state.enteredAt, 0.45f));

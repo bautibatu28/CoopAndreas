@@ -68,6 +68,20 @@ static constexpr int MAX_PONG_TURN = 65535;
 static constexpr float MAX_PONG_SPEED = 20.0f;
 static constexpr int MAX_PONG_PRIZE = 1000000000;
 
+// there is a price on the head of one of the players
+enum eHuntPhase
+{
+    HUNT_HIDING,  // he can't be hurt yet, and nobody sees him on the map
+    HUNT_ON,
+    HUNT_KILLED,  // by another player, who gets the money
+    HUNT_ESCAPED,
+    HUNT_DIED,              // by himself
+    HUNT_KILLED_BY_OTHERS,  // the police, the pedestrians
+    HUNT_HID_TOO_LONG,
+    HUNT_PHASE_COUNT
+};
+static constexpr int MAX_HUNT_MS = 200000;
+
 // false - it has been spoiled on the way, or somebody is joking
 template <typename Stream>
 bool SerializeVector(Stream& stream, CVector& vector, float limit)
@@ -343,6 +357,36 @@ private:
         serialize_int(stream, score[1], 0, ChaosShared::MAX_PONG_SCORE);
         serialize_bool(stream, finished);
         serialize_int(stream, prize, 0, ChaosShared::MAX_PONG_PRIZE);
+        return true;
+    }
+};
+
+// The one who is wanted -> everyone, several times per second. Only his computer knows who has hurt him and how much is left
+class ChaosHunt : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosHunt, ePacketType::CHAOS_HUNT, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    uint32_t startedAt = 0;  // of the effect
+    int32_t phase = ChaosShared::HUNT_HIDING;
+    int32_t leftMs = 0;     // of this phase, or when it has ended
+    bool isInside = false;  // of a building, the clock has stopped
+    playerid_t killerPlayerid{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_uint32(stream, startedAt);
+        serialize_int(stream, phase, 0, ChaosShared::HUNT_PHASE_COUNT - 1);
+        serialize_int(stream, leftMs, 0, ChaosShared::MAX_HUNT_MS);
+        serialize_bool(stream, isInside);
+        if (phase == ChaosShared::HUNT_KILLED)
+        {
+            serialize_playerid(stream, killerPlayerid);
+        }
         return true;
     }
 };

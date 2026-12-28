@@ -52,7 +52,7 @@ private:
     static void FinishVote();
     static uint32_t GetPause();  // from one to the next one, or to the next vote
     static void Start(int effect);
-    static void StartExtra();
+    static void StartExtra(int effect);
     static void StartExplosion();
     static void ProcessExplosion();
     static int GetExplosionSize();

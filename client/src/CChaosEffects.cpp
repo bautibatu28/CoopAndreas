@@ -4,6 +4,7 @@
 #include "CChaosActions.h"
 #include "CChaosCall.h"
 #include "CChaosChallenge.h"
+#include "CChaosHunt.h"
 #include "CChaosLobotomy.h"
 #include "CChaosPong.h"
 #include "CChaosStrike.h"
@@ -1050,7 +1051,7 @@ static const std::vector<SChaosEffect>& GetTable()
         const SChaosEffect* pExtra = CChaosExtra::GetAll(count);
         aTable.insert(aTable.end(), pExtra, pExtra + count);
         for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll, CChaosWatch::GetAll, CChaosChallenge::GetAll,
-                 CChaosPong::GetAll, CChaosLobotomy::GetAll, CChaosStrike::GetAll})
+                 CChaosPong::GetAll, CChaosLobotomy::GetAll, CChaosStrike::GetAll, CChaosHunt::GetAll})
         {
             const SChaosEffect* pMore = getAll(count);
             aTable.insert(aTable.end(), pMore, pMore + count);
@@ -1556,6 +1557,7 @@ void CChaosEffects::DrawScreen()
         CChaosPong::Draw();
         CChaosExtra::Draw();
         CChaosChallenge::Draw();
+        CChaosHunt::Draw();
         CChaosCall::Draw();
         CChaosWatch::Draw();
     }

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CChaosActions.h"
 #include "CChaosChallenge.h"
+#include "CChaosHunt.h"
 #include "CChaosMode.h"
 #include "CChaosPong.h"
 #include "CChaosSync.h"
@@ -45,4 +46,9 @@ PACKET_HANDLER(ePacketType::CHAOS_CHALLENGE, Packets::Chaos::ChaosChallenge* pCh
 PACKET_HANDLER(ePacketType::CHAOS_PONG, Packets::Chaos::ChaosPong* pChaosPong)
 {
     CChaosPong::HandlePacket(*pChaosPong);
+}
+
+PACKET_HANDLER(ePacketType::CHAOS_HUNT, Packets::Chaos::ChaosHunt* pChaosHunt)
+{
+    CChaosHunt::HandlePacket(*pChaosHunt);
 }
