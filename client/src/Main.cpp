@@ -1,6 +1,7 @@
 ﻿#include "CBakery.h"
 #include "CMountain.h"
 #include "CScenery.h"
+#include "CSoundWatch.h"
 #include "CVenues.h"
 #include "CLocalPlayer.h"
 #include "CNetworkPlayerManager.h"
@@ -120,6 +121,7 @@ public:
             CVenues::Process();  // before whoever wants to show something
             CBakery::Process();
             CScenery::Process();
+            CSoundWatch::Process();
             CNetworkAnimQueue::Process();
             CEntryExitTransitionSync::Process();
             CDiscordRPCMgr::Update();

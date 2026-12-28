@@ -238,10 +238,11 @@ static void ShowTray()
     {
         return;
     }
+    // without asking for the bones again it answers with the middle of his body, and the tray would be inside of him
     RwV3d right{};
     RwV3d left{};
-    pSeller->GetBonePosition(right, RIGHT_HAND, false);
-    pSeller->GetBonePosition(left, LEFT_HAND, false);
+    pSeller->GetBonePosition(right, RIGHT_HAND, true);
+    pSeller->GetBonePosition(left, LEFT_HAND, true);
     const CVector middle((right.x + left.x) * 0.5f, (right.y + left.y) * 0.5f, (right.z + left.z) * 0.5f);
     if ((middle - pSeller->GetPosition()).Magnitude() > 1.5f)
     {
@@ -430,6 +431,23 @@ static void ProcessBuying(CPlayerPed* pPlayer)
     }
 }
 
+// the red one of the other shops
+static void ShowCircle()
+{
+    static constexpr int ID = 0x50414E;
+    static constexpr float SIZE = 0.7f;
+    CTheScripts::HighlightImportantArea(ID, CUSTOMER.x - SIZE, CUSTOMER.y - SIZE, CUSTOMER.x + SIZE, CUSTOMER.y + SIZE, FLOOR + 0.03f);
+    // the game has already chosen which ones it draws in this frame: the ones of the scripts, and it throws the others away
+    for (int i = 0; i < 32; i++)
+    {
+        C3dMarker& marker = C3dMarkers::m_aMarkerArray[i];
+        if (marker.m_nIdentifier == ID && marker.m_bIsUsed)
+        {
+            marker.m_bMustBeRenderedThisFrame = true;
+        }
+    }
+}
+
 static void Open()
 {
     if (!CLocalPeds::IsOurs(pSeller))
@@ -479,12 +497,17 @@ void CBakery::Process()
         AddDoors(false);
     }
     CPlayerPed* pPlayer = GetPlayer();
-    if (!pPlayer || !CVenues::IsIn(AREA) || pPlayer->m_nAreaCode != AREA)
+    if (!pPlayer || !CVenues::IsIn(AREA))
     {
         if (bIsOpen || pSeller)
         {
             Close();
         }
+        return;
+    }
+    if (pPlayer->m_nAreaCode != AREA)  // he is going out, and the shop can still be seen
+    {
+        End();
         return;
     }
     Open();
@@ -522,9 +545,7 @@ void CBakery::Process()
     {
         return;
     }
-    // the red circle of the other shops
-    CVector circle(CUSTOMER.x, CUSTOMER.y, FLOOR);
-    CTheScripts::HighlightImportantArea(0x50414E, circle.x - 0.6f, circle.y - 0.6f, circle.x + 0.6f, circle.y + 0.6f, circle.z);
+    ShowCircle();
     if (bHasLeft && distance < 0.7f && std::abs(pPlayer->m_vecMoveSpeed.x) + std::abs(pPlayer->m_vecMoveSpeed.y) < 0.02f)
     {
         Begin(pPlayer);

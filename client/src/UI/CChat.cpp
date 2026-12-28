@@ -1,5 +1,6 @@
 #include "config.h"
 #include "stdafx.h"
+#include "../CSoundWatch.h"
 #include <CAutoCoop.h>
 #include <CTeleport.h>
 #include <CChaosMode.h>
@@ -542,7 +543,7 @@ void CChat::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             }
 
             if (CChaosMode::HandleChatMessage(m_sInputText) || COwnRadio::HandleChatMessage(m_sInputText) ||
-                CTeleport::HandleChatMessage(m_sInputText))
+                CTeleport::HandleChatMessage(m_sInputText) || CSoundWatch::HandleChatMessage(m_sInputText))
             {
                 m_sInputText.clear();
                 m_nCaretPos = 0;

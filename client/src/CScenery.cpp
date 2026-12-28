@@ -83,6 +83,51 @@ static void ProcessLamps(const CVector& viewer)
     }
 }
 
+// The customers of the food shops stand in the middle of the way, and there is no room to go round them. He walks through them
+static void LetHimPass(CPlayerPed* pPlayer)
+{
+    const bool isInShop = CGame::currArea != 0 && CVenues::IsIn(CGame::currArea);
+    static bool bWasInShop = false;
+    if (!isInShop && !bWasInShop)
+    {
+        return;
+    }
+    bWasInShop = isInShop;
+    // each one asks only about himself, so both of them have to know it
+    static CPed* pInTheWay = nullptr;
+    CPed* pNearest = nullptr;
+    float nearest = 2.5f;
+    auto pPool = CPools::ms_pPedPool;
+    for (int i = 0; i < pPool->m_nSize; i++)
+    {
+        CPed* pPed = pPool->GetAt(i);
+        if (!pPed || !pPed->m_matrix || pPed->IsPlayer() || CLocalPeds::IsOurs(pPed))
+        {
+            continue;
+        }
+        const float distance = GetDistance(pPed->GetPosition(), pPlayer->GetPosition());
+        const bool isNear = isInShop && distance < 4.0f;
+        if (isNear && distance < nearest)
+        {
+            nearest = distance;
+            pNearest = pPed;
+        }
+        if (isNear && !pPed->m_pEntityIgnoredCollision)
+        {
+            pPed->m_pEntityIgnoredCollision = pPlayer;
+        }
+        else if (!isNear && pPed->m_pEntityIgnoredCollision == pPlayer)
+        {
+            pPed->m_pEntityIgnoredCollision = nullptr;
+        }
+    }
+    if (!pPlayer->m_pEntityIgnoredCollision || pPlayer->m_pEntityIgnoredCollision == pInTheWay)
+    {
+        pPlayer->m_pEntityIgnoredCollision = pNearest;
+        pInTheWay = pNearest;
+    }
+}
+
 void CScenery::Process()
 {
     if (!bRead)
@@ -90,6 +135,10 @@ void CScenery::Process()
         Read();
     }
     CPlayerPed* pPlayer = GetPlayer();
+    if (pPlayer)
+    {
+        LetHimPass(pPlayer);
+    }
     if (!pPlayer || aStanding.empty())
     {
         return;

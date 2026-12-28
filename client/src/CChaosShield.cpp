@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CChaosShield.h"
 #include "CChaosTools.h"
+#include "CMountain.h"
 
 // CPedDamageResponseCalculator
 struct SDamage
@@ -35,6 +36,7 @@ static bool IsPlayer(CEntity* pEntity)
 static void __fastcall AccountForPedDamageStats_Hook(SDamage* This, SKIP_EDX, CPed* pPed, void* pResponse)
 {
     reinterpret_cast<void(__thiscall*)(SDamage*, CPed*, void*)>(AccountForPedDamageStats_ptr)(This, pPed, pResponse);
+    This->amount = CMountain::LimitDamage(pPed, This->amount);
     if (!bActive || !pPed || pPed != FindPlayerPed(0) || !IsExplosive(This->weapon) || (IsPlayer(This->pDamager) && This->pDamager != pPed))
     {
         return;

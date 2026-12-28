@@ -7,10 +7,12 @@
 using namespace StoryShared;
 
 static constexpr const char* FILE_NAME = "historia.txt";
+static constexpr uint32_t WOUNDED_MS = 45000;  // nobody has gone on with him: he goes away and gets well
 static constexpr uint32_t DELAY_MS = 300;  // so it begins at the same time for everybody
 
 static Packets::Story::StoryState state;
 static bool bLoaded = false;
+static uint32_t nLeftAt = 0;  // when he was left to another player
 
 // there may be two servers, one of them in a folder inside of the other one: it is the same game
 static std::filesystem::path GetPath()
@@ -76,6 +78,7 @@ void CStory::SendTo(CNetworkPlayer* pNetworkPlayer)
 static void Release()
 {
     state.hasOwner = false;
+    state.heading = 0.0f;
     ChooseSpot();
     SendToEverybody();
 }
@@ -84,7 +87,10 @@ void CStory::HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlayer)
 {
     if (state.hasOwner && state.owner == pNetworkPlayer->m_playerId)
     {
-        Release();
+        // the others may be still there, so he comes back to the same place
+        state.hasOwner = false;
+        state.heading = 0.0f;
+        SendToEverybody();
     }
 }
 
@@ -107,7 +113,11 @@ void CStory::Handle(const Packets::Story::StoryEvent& packet, CNetworkPlayer* pN
     switch (packet.event)
     {
     case EVENT_CLAIM:
-        if (state.stage == STAGE_BEAST && !state.hasOwner)
+        if (state.stage == STAGE_BEAST && !state.hasOwner && state.heading > 0.0f && g_serverTime - nLeftAt > WOUNDED_MS)
+        {
+            Release();
+        }
+        else if (state.stage == STAGE_BEAST && !state.hasOwner)
         {
             state.hasOwner = true;
             state.owner = pNetworkPlayer->m_playerId;
@@ -115,7 +125,15 @@ void CStory::Handle(const Packets::Story::StoryEvent& packet, CNetworkPlayer* pN
         }
         break;
     case EVENT_RELEASE:
-        if (isOwner)
+        if (isOwner && state.stage == STAGE_BEAST && packet.heading > 0.0f && packet.heading <= 1.0f)
+        {
+            state.hasOwner = false;
+            state.place = packet.place;
+            state.heading = packet.heading;
+            nLeftAt = g_serverTime;
+            SendToEverybody();
+        }
+        else if (isOwner)
         {
             Release();
         }

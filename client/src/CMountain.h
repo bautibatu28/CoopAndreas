@@ -13,4 +13,6 @@ public:
     static void HandlePacket(const Packets::Story::StoryState& packet);
     static void DrawInWorld();  // the light of the ship
     static bool IsInScene();
+    // how much of this damage he takes, the best weapons aren't enough to finish it in a moment
+    static float LimitDamage(const CPed* pPed, float amount);
 };

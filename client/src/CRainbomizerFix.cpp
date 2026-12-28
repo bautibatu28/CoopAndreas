@@ -160,13 +160,20 @@ static bool IsPedModelUsable(int model, bool isCop)
     return model > 0 && model < 290 && !(isCop && model == 7) && IsModelLoaded(model);
 }
 
+// Whoever serves in a shop stays as he is: the food, the pizza, the clothes, the weapons, the barbers, the tattoos, the bars
+static bool IsShopKeeper(int model)
+{
+    static constexpr int aModels[] = {155, 156, 167, 168, 176, 177, 178, 179, 180, 205, 209, 211, 217, 264};
+    return std::find(std::begin(aModels), std::end(aModels), model) != std::end(aModels);
+}
+
 int CRainbomizerFix::PickPedModel(CPed* pPed, int model)
 {
     static const int* pPedsLoaded = reinterpret_cast<const int*>(0x8E4C00);  // CStreaming::ms_pedsLoaded
     static constexpr int PEDS_LOADED_COUNT = 8;
 
     // the special ones belong to the missions
-    if (model >= 290)
+    if (model >= 290 || (IsShopKeeper(model) && IsModelLoaded(model)))
     {
         return model;
     }

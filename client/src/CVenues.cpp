@@ -639,7 +639,9 @@ static void ProcessZones()
 {
     for (SZone& zone : aZones)
     {
-        const bool isIn = CGame::currArea == zone.area && (GetViewer() - zone.centre).Magnitude() < zone.radius;
+        // when he goes out the game says that he is already in the street, but the shop is still on the screen for a while
+        const bool isHere = (GetViewer() - zone.centre).Magnitude() < zone.radius;
+        const bool isIn = isHere && (CGame::currArea == zone.area || zone.isIn);
         if (zone.isIn && !isIn)
         {
             TakeBack(zone);
@@ -716,12 +718,17 @@ static void DrawPiece(SPiece& piece, const CMatrix& matrix, float night, float l
 
 static void FindPlaces()
 {
+    static CVector lookedFrom;
+    static int nLookedArea = 0;
     const uint32_t now = GetTickCount();
-    if (now - nLookedAt < LOOK_MS)
+    const bool isElsewhere = CGame::currArea != nLookedArea || (lookedFrom - GetViewer()).Magnitude() > 60.0f;  // through a door
+    if (now - nLookedAt < LOOK_MS && !isElsewhere)
     {
         return;
     }
     nLookedAt = now;
+    nLookedArea = CGame::currArea;
+    lookedFrom = GetViewer();
     aPlaces.clear();
     if (CGame::currArea != 0 || !CPools::ms_pBuildingPool)
     {

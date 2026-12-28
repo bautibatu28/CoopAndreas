@@ -347,7 +347,7 @@ void CChaosFiles::LoadAll()
                 aFiles[i].pClip = LoadClip(path + extension);
             }
         }
-        if (i < FILE_NEXTBOT_RACCA)
+        if (i != FILE_NEXTBOT_RACCA && i != FILE_NEXTBOT_PUNAL)  // these two have got a picture, the others words
         {
             aFiles[i].aSubtitles = LoadSubtitles(path + L".txt", aFiles[i].aWords);
             continue;

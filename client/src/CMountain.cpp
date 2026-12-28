@@ -415,8 +415,27 @@ static uint32_t nOrderedAt = 0;
 static uint32_t nAloneAt = 0;
 static uint32_t nClaimedAt = 0;
 
+static float fAllowed = 0.0f;  // the damage he can take now
+static uint32_t nAllowedAt = 0;
+
 static CPed* GetOwnBeast()
 { return nBeast != 0 ? CPools::GetPed(nBeast) : nullptr; }
+
+float CMountain::LimitDamage(const CPed* pPed, float amount)
+{
+    static constexpr float SHORTEST_FIGHT = 100.0f;  // s, from the full health to nothing
+    static constexpr float AT_ONCE = 0.05f;          // of the full health
+    if (nBeast == 0 || !pPed || pPed != GetOwnBeast())
+    {
+        return amount;
+    }
+    const uint32_t now = GetTickCount();
+    fAllowed = std::min(fAllowed + pPed->m_fMaxHealth * (now - nAllowedAt) / 1000.0f / SHORTEST_FIGHT, pPed->m_fMaxHealth * AT_ONCE);
+    nAllowedAt = now;
+    amount = std::clamp(amount, 0.0f, fAllowed);
+    fAllowed -= amount;
+    return amount;
+}
 
 static void SendAway(bool isTold)
 {
@@ -431,6 +450,48 @@ static void SendAway(bool isTold)
         state.hasOwner = false;
         nClaimedAt = GetTickCount();
     }
+}
+
+// where he appears: in one of his places, or where another player has left him
+static bool IsWounded()
+{ return state.stage == STAGE_BEAST && state.heading > 0.0f; }
+
+static CVector GetBirthPlace()
+{ return IsWounded() ? state.place : aSpots[std::clamp(state.spot, 0, SPOT_COUNT - 1)]; }
+
+// This player is dead or far away, but there is somebody else fighting with him: he goes on from there
+static bool HandOver()
+{
+    static constexpr float FAR_AWAY = 150.0f;
+    static constexpr float NEXT_TO_HIM = 100.0f;
+    CPed* pBeast = GetOwnBeast();
+    if (!pBeast || !pBeast->IsAlive())
+    {
+        return false;
+    }
+    const CVector position = pBeast->GetPosition();
+    CPlayerPed* pMe = GetPlayer();
+    if (pMe && (pMe->GetPosition() - position).Magnitude() < FAR_AWAY)
+    {
+        return false;
+    }
+    const uint32_t myId = CNetworkPlayerManager::m_localPlayerId.value();
+    const auto aPlayers = GetPlayers();
+    const bool hasSomebody = std::any_of(aPlayers.begin(), aPlayers.end(),
+        [&](const auto& player) { return player.first != myId && (player.second->GetPosition() - position).Magnitude() < NEXT_TO_HIM; });
+    if (!hasSomebody)
+    {
+        return false;
+    }
+    const float part = std::clamp(pBeast->m_fHealth / std::max(pBeast->m_fMaxHealth, 1.0f), 0.1f, 1.0f);
+    const CVector floor = FindFloor(position + CVector(0.0f, 0.0f, -1.0f));
+    Command<Commands::DELETE_CHAR>(nBeast);
+    nBeast = 0;
+    Tell(EVENT_RELEASE, floor, part);
+    state.hasOwner = false;
+    nClaimedAt = GetTickCount() + 15000;  // not this one again
+    CModLog::Write("Montana: sigue otro jugador, le queda %.0f%%", part * 100.0f);
+    return true;
 }
 
 static void Bear(const CVector& spot)
@@ -454,7 +515,13 @@ static void Bear(const CVector& spot)
     }
     nBeast = CPools::GetPedRef(pPed);
     pPed->m_nCreatedBy = 2;  // the game doesn't throw him away by itself
-    pPed->m_fMaxHealth = pPed->m_fHealth = std::min(1300.0f + 700.0f * std::max(players - 1, 0), 3800.0f);
+    pPed->m_fMaxHealth = pPed->m_fHealth = std::min(3200.0f + 1800.0f * std::max(players - 1, 0), 10400.0f);
+    if (IsWounded())
+    {
+        pPed->m_fHealth = std::max(pPed->m_fMaxHealth * state.heading, 1.0f);
+    }
+    fAllowed = 0.0f;
+    nAllowedAt = GetTickCount();
     Command<Commands::SET_CHAR_SUFFERS_CRITICAL_HITS>(nBeast, false);
     Command<Commands::SET_CHAR_CANT_BE_DRAGGED_OUT>(nBeast, true);
     Command<Commands::SET_CHAR_ONLY_DAMAGED_BY_PLAYER>(nBeast, true);
@@ -473,9 +540,9 @@ static void ProcessOwnBeast(CPlayerPed* pPlayer)
         {
             SendAway(true);
         }
-        else if (IsNight() && (pPlayer->GetPosition() - spot).Magnitude() < CLAIM_DISTANCE * 1.4f)
+        else if ((IsNight() || IsWounded()) && (pPlayer->GetPosition() - GetBirthPlace()).Magnitude() < CLAIM_DISTANCE * 1.6f)
         {
-            Bear(spot);
+            Bear(GetBirthPlace());
         }
         else
         {
@@ -490,9 +557,14 @@ static void ProcessOwnBeast(CPlayerPed* pPlayer)
     {
         const float heading = pBeast->m_fCurrentRotation;
         const CVector floor = FindFloor(position + CVector(0.0f, 0.0f, -1.0f));
+        CModLog::Write("Montana: cayo despues de %u s", static_cast<unsigned int>((now - nBornAt) / 1000));
         Command<Commands::DELETE_CHAR>(nBeast);
         nBeast = 0;
         Tell(EVENT_BEATEN, floor, heading);
+        return;
+    }
+    if (HandOver())
+    {
         return;
     }
     CPlayerPed* pTarget = FindNearestPlayer(position, 170.0f);
@@ -521,6 +593,11 @@ static void ProcessOwnBeast(CPlayerPed* pPlayer)
 
 // What each one hears and feels
 
+static uint32_t nFoughtAt = 0;  // whoever has fought gets the prize, although he wakes up in the hospital
+
+static bool HasFought()
+{ return nFoughtAt != 0 && GetTickCount() - nFoughtAt < 10 * 60 * 1000; }
+
 static void ProcessBeast(CPlayerPed* pPlayer)
 {
     static int nSound = 0;
@@ -540,6 +617,10 @@ static void ProcessBeast(CPlayerPed* pPlayer)
     CVector way = pPlayer->GetPosition() - position;
     const float distance = way.Magnitude();
 
+    if (distance < 60.0f)
+    {
+        nFoughtAt = std::max<uint32_t>(now, 1);
+    }
     CChaosActors::PlaceSound(nSound, position, 230.0f, 1.0f);
     const auto play = [&](eChaosFile file, uint32_t pause)
     {
@@ -765,8 +846,8 @@ void CMountain::HandlePacket(const Packets::Story::StoryState& packet)
     }
     state = packet;
     bKnown = true;
-    CPlayerPed* pPlayer = GetPlayer();
-    if (!isNew || !pPlayer || packet.startedAt == 0)
+    CPlayerPed* pPlayer = FindPlayerPed(0);  // also if he is dead
+    if (!isNew || !pPlayer || !pPlayer->m_matrix || packet.startedAt == 0)
     {
         return;
     }
@@ -774,7 +855,7 @@ void CMountain::HandlePacket(const Packets::Story::StoryState& packet)
     if (!pPlayer->IsAlive() || nScene != SCENE_NONE || CCutsceneMgr::ms_running || CGame::currArea != 0 || CTheScripts::IsPlayerOnAMission())
     {
         // he can't see it, but he was there: it happens only once
-        if (packet.stage == STAGE_COOK && distance < SCENE_DISTANCE)
+        if (packet.stage == STAGE_COOK && (distance < SCENE_DISTANCE || HasFought()))
         {
             GivePrize();
         }
@@ -787,6 +868,10 @@ void CMountain::HandlePacket(const Packets::Story::StoryState& packet)
     if (packet.stage == STAGE_COOK && distance < SCENE_DISTANCE)
     {
         BeginScene(SCENE_TAKEN, pPlayer);
+    }
+    else if (packet.stage == STAGE_COOK && HasFought())
+    {
+        GivePrize();
     }
     else if (packet.stage == STAGE_NOBODY && distance < COOK_SCENE_DISTANCE)
     {
@@ -827,6 +912,10 @@ void CMountain::Process()
     if (!pPlayer)
     {
         EndScene();
+        if (IsMine())
+        {
+            HandOver();
+        }
         return;
     }
     if (nScene != SCENE_NONE)
@@ -844,9 +933,9 @@ void CMountain::Process()
     {
         ProcessOwnBeast(pPlayer);
     }
-    else if (!state.hasOwner && IsNight() && CGame::currArea == 0 && !CTheScripts::IsPlayerOnAMission() && !CCutsceneMgr::ms_running &&
-             CCustomSkins::FindHidden(L"bigfoot") >= 0 && GetTickCount() - nClaimedAt > 4000 &&
-             (pPlayer->GetPosition() - aSpots[std::clamp(state.spot, 0, SPOT_COUNT - 1)]).Magnitude() < CLAIM_DISTANCE)
+    else if (!state.hasOwner && (IsNight() || IsWounded()) && CGame::currArea == 0 && !CTheScripts::IsPlayerOnAMission() && !CCutsceneMgr::ms_running &&
+             CCustomSkins::FindHidden(L"bigfoot") >= 0 && static_cast<int32_t>(GetTickCount() - nClaimedAt) > (IsWounded() ? 500 : 4000) &&
+             (pPlayer->GetPosition() - GetBirthPlace()).Magnitude() < CLAIM_DISTANCE * (IsWounded() ? 1.4f : 1.0f))
     {
         nClaimedAt = GetTickCount();
         Tell(EVENT_CLAIM, CVector(0.0f, 0.0f, 0.0f), 0.0f);

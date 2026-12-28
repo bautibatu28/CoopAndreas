@@ -20,7 +20,8 @@ enum eStage
 enum eEvent
 {
     EVENT_CLAIM,    // this player is the closest one, the beast walks on his computer
-    EVENT_RELEASE,  // he isn't there any more
+    EVENT_RELEASE,  // he isn't there any more. With a heading: this player can't go on, but there is somebody next to the beast.
+                    // The place is where he is and the heading is how much health he has left, 0..1
     EVENT_BEATEN,
     EVENT_COOK,     // somebody has come to the cook
     EVENT_COUNT
@@ -48,7 +49,7 @@ public:
     playerid_t owner{};
     uint32_t startedAt = 0;  // of this stage, server time. 0 - it was before the server has started
     CVector place{};         // where the last thing has happened
-    float heading = 0.0f;
+    float heading = 0.0f;    // STAGE_BEAST: how much health he has left if somebody has to go on with him, or 0
 
 private:
     template <typename Stream>
