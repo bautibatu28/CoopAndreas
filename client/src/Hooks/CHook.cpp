@@ -23,6 +23,7 @@
 #include "Commands/CommandHooks.h"
 #include "SaveLoadHooks.h"
 #include "CRadarSync.h"
+#include "CSoundWatch.h"
 #include "COnscreenTimerSync.h"
 #include "ProjectileHooks.h"
 #include "DamageHooks.h"
@@ -61,6 +62,7 @@ void CHook::Init()
     SaveLoadHooks::InjectHooks();
     CRadarSync::InjectHooks();
     COnscreenTimerSync::InjectHooks();
+    CSoundWatch::InjectHooks();
     ProjectileHooks::InjectHooks();
     DamageHooks::InjectHooks();
     ShadowHooks::InjectHooks();

@@ -7,6 +7,7 @@
 class CSoundWatch
 {
 public:
+    static void InjectHooks();
     static void Process();
     static bool HandleChatMessage(const std::wstring& text);  // /sonido
 };

@@ -102,8 +102,44 @@ static void __fastcall CObject__ObjectDamage_Hook(
     GetPacketFactory().Send(packet);
 }
 
+// The missions make many of the enemies, their vehicles and some objects vulnerable only to the player, so the bystanders don't
+// kill them (SET_CHAR_ONLY_DAMAGED_BY_PLAYER). But the game only knows one player, FindPlayerPed(-1): whatever the others did to
+// them was thrown away here, on the computer of the host. Everybody who plays is the player now.
+//
+// `pDamager` is in a register when the game asks who the player is to compare them
+static CEntity* __cdecl FindPlayerWhoHurts(CEntity* pDamager)
+{ return IsNetworkPlayerOrTheirVehicle(pDamager) ? pDamager : FindPlayerPed(-1); }
+
+static void __declspec(naked) FindPlayerPed_DamagerInEbp()
+{
+    __asm
+    {
+        push ebp
+        call FindPlayerWhoHurts
+        add esp, 4
+        ret
+    }
+}
+
+static void __declspec(naked) FindPlayerPed_DamagerInEdi()
+{
+    __asm
+    {
+        push edi
+        call FindPlayerWhoHurts
+        add esp, 4
+        ret
+    }
+}
+
 void DamageHooks::InjectHooks()
 {
+    patch::RedirectCall(0x4B36B7, FindPlayerPed_DamagerInEbp);  // CEventDamage::AffectsPed
+    patch::RedirectCall(0x6D12A8, FindPlayerPed_DamagerInEdi);  // CVehicle::CanVehicleBeDamaged
+    patch::RedirectCall(0x5A0E3F, FindPlayerPed_DamagerInEdi);  // CObject::ObjectDamage
+    patch::RedirectCall(0x6A793C, FindPlayerPed_DamagerInEdi);  // CAutomobile::VehicleDamage
+    patch::RedirectCall(0x6CC52E, FindPlayerPed_DamagerInEdi);  // CTrailer or CTrain::VehicleDamage
+
     patch::RedirectCall(0x548DC2, CObject__ObjectDamage_Hook);  // CPhysical::ApplyCollision
     patch::RedirectCall(0x54A6D4, CObject__ObjectDamage_Hook);  // CPhysical::ApplySoftCollision
     patch::RedirectCall(0x54C69B, CObject__ObjectDamage_Hook);  // CPhysical::ProcessCollisionSectorList

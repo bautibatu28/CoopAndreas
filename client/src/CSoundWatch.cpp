@@ -9,6 +9,8 @@
 static constexpr int SOUND_COUNT = 300;
 static constexpr int TOO_MANY = 260;
 static constexpr int REPEATED = 10;       // the same one of the same thing
+static constexpr int SAME_KIND = 24;      // the same one, no matter who makes it
+static constexpr int MAX_DROPS = 10;
 static constexpr uint32_t LOOK_MS = 1000;
 static constexpr uint32_t WAIT_MS = 3000;
 static constexpr uint32_t PAUSE_MS = 20000;  // between two notes
@@ -32,7 +34,12 @@ static int CountSounds()
 static int CountWaitingBanks()
 {
     const CAEMP3BankLoader* pLoader = AEAudioHardware.m_pMP3BankLoader;
-    return pLoader ? pLoader->m_nNumBanksAssigned : 0;
+    int count = 0;
+    for (int i = 0; pLoader && i < static_cast<int>(std::size(pLoader->m_aBankSlotBankAssignment)); i++)
+    {
+        count += pLoader->m_aBankSlotBankAssignment[i].m_dwState != 0;
+    }
+    return count;
 }
 
 static float GetEffectsVolume()
@@ -86,6 +93,37 @@ static void WriteState(const char* why)
     }
 }
 
+// When it rains the game plays a drop on each vehicle every three frames, for one player with a few cars around at 30 frames per
+// second. Here there are many more of both, so the drops took the 300 places and nothing else was heard
+static CAESound* __fastcall RequestDrop(void* pManager, SKIP_EDX, CAESound* pSound)
+{
+    int drops = 0;
+    for (int i = 0; i < SOUND_COUNT; i++)
+    {
+        drops += GetSounds()[i].m_nIsUsed != 0 && GetSounds()[i].m_nEvent == AE_RAIN_COLLISION;
+    }
+    return drops < MAX_DROPS ? plugin::CallMethodAndReturn<CAESound*, 0x4EFB10, void*, CAESound*>(pManager, pSound) : nullptr;
+}
+
+void CSoundWatch::InjectHooks()
+{ patch::RedirectCall(0x4F939D, RequestDrop); }  // CAEVehicleAudioEntity::ProcessRainOnVehicle
+
+static int StopKinds()
+{
+    std::map<std::tuple<unsigned int, int, int>, int> kinds;
+    int stopped = 0;
+    for (int i = 0; i < SOUND_COUNT; i++)
+    {
+        CAESound& sound = GetSounds()[i];
+        if (sound.m_nIsUsed != 0 && ++kinds[{sound.m_nEvent, sound.m_nBankSlotId, sound.m_nSoundIdInSlot}] > SAME_KIND)
+        {
+            sound.m_nPlayingState = STATE_STOP;
+            stopped++;
+        }
+    }
+    return stopped;
+}
+
 static int StopRepeated(size_t most)
 {
     int stopped = 0;
@@ -135,7 +173,8 @@ void CSoundWatch::Process()
     }
     if (isFull)
     {
-        CModLog::Write("Sonidos: saque %d repetidos", StopRepeated(REPEATED));
+        const int stopped = StopRepeated(REPEATED);
+        CModLog::Write("Sonidos: saque %d repetidos y %d iguales", stopped, StopKinds());
     }
     nBadSince = 0;
 }
@@ -147,7 +186,7 @@ bool CSoundWatch::HandleChatMessage(const std::wstring& text)
         return false;
     }
     WriteState("lo pidio el jugador");
-    const int stopped = StopRepeated(3);
+    const int stopped = StopRepeated(3) + StopKinds();
     for (int i = 0; i < SOUND_COUNT && CountSounds() >= TOO_MANY; i++)
     {
         GetSounds()[i].m_nPlayingState = STATE_STOP;

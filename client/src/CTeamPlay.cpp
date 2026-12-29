@@ -404,6 +404,67 @@ void CTeamPlay::HandlePacket(const Packets::Team::Scene& packet)
     ms_nSceneHeardAt = std::max<uint32_t>(GetTickCount(), 1);
 }
 
+// The missions which open a city or a new place to save the game only run for the host. The others got four stars as soon as they
+// left Los Santos, there were still barriers on their bridges, and they couldn't save in Badlands
+
+static constexpr int FIRST_SAVE_PLACES = 13;
+static constexpr int ALL_SAVE_PLACES = 18;
+static constexpr int ALL_CITIES = 4;
+
+static int GetSavePlaces()
+{ return IsKnownMainScript() ? Global(GLOBAL_SAVE_PLACE_COUNT) : 0; }
+
+static int GetCities()
+{ return static_cast<int>(CStats::GetStatValue(STAT_CITY_UNLOCKED)); }
+
+static void TellProgress()
+{
+    static constexpr uint32_t TELL_MS = 4000;
+    static uint32_t nToldAt = 0;
+    if (!CLocalPlayer::m_bIsHost || CNetworkPlayerManager::m_pPlayers.empty() || GetTickCount() - nToldAt < TELL_MS)
+    {
+        return;
+    }
+    nToldAt = GetTickCount();
+    const int places = GetSavePlaces() >= FIRST_SAVE_PLACES && GetSavePlaces() <= ALL_SAVE_PLACES ? GetSavePlaces() : 0;
+    Packets::Team::Action packet{};
+    packet.action = ACTION_PROGRESS;
+    packet.value = GetProgressValue(places, std::clamp(GetCities(), 0, ALL_CITIES));
+    GetPacketFactory().Send(packet);
+}
+
+// whatever this player had already got in his own game stays
+static void FollowProgress(int value)
+{
+    const int places = value & 31;
+    const int cities = std::min(value >> 5, ALL_CITIES);
+    if (CLocalPlayer::m_bIsHost)
+    {
+        return;
+    }
+    if (GetSavePlaces() >= FIRST_SAVE_PLACES && places > GetSavePlaces() && places <= ALL_SAVE_PLACES)
+    {
+        CModLog::Write("Lugares para guardar: tenias %d, ahora %d como el anfitrion", GetSavePlaces(), places);
+        Global(GLOBAL_SAVE_PLACE_COUNT) = places;
+        Global(GLOBAL_SAVE_PLACES_SHOWN) = 0;
+    }
+    if (cities > GetCities())
+    {
+        CModLog::Write("Ciudades abiertas: tenias %d, ahora %d como el anfitrion", GetCities(), cities);
+        CStats::SetStatValue(STAT_CITY_UNLOCKED, static_cast<float>(cities));
+        if (cities >= 1)
+        {
+            Command<Commands::REMOVE_IPL>("BARRIERS1");
+        }
+        if (cities >= 2)
+        {
+            Command<Commands::REMOVE_IPL>("BARRIERS2");
+        }
+        // the ones he had because of that
+        Command<Commands::CLEAR_WANTED_LEVEL>(0);
+    }
+}
+
 void CTeamPlay::HandlePacket(const Packets::Team::Action& packet)
 {
     switch (packet.action)
@@ -418,6 +479,9 @@ void CTeamPlay::HandlePacket(const Packets::Team::Action& packet)
                 Jump(packet.position);
             }
             break;
+        case ACTION_PROGRESS:
+            FollowProgress(packet.value);
+            break;
         default:
             CTeamBoxes::HandlePacket(packet);
             break;
@@ -427,6 +491,7 @@ void CTeamPlay::HandlePacket(const Packets::Team::Action& packet)
 void CTeamPlay::Process()
 {
     ms_bOnline = true;
+    TellProgress();
     if (CLocalPlayer::m_bIsHost)
     {
         if (CTheScripts::IsPlayerOnAMission() && !CNetworkPlayerManager::m_pPlayers.empty())

@@ -43,8 +43,13 @@ enum eAction
     ACTION_AIR_DROP,    // host -> one player: jump with a parachute from `position`
     ACTION_CARRY,       // host -> everyone: the player `target` has a box in his hands or not
     ACTION_THROW_BOX,   // player -> host: from `position` (relative to the train) towards `direction`
+    ACTION_PROGRESS,    // host -> everyone: how far the story has got, see GetProgressValue
     ACTION_COUNT
 };
+
+// how many places there are to save the game, and how many cities are open
+inline int GetProgressValue(int savePlaces, int cities)
+{ return savePlaces | cities << 5; }
 
 template <typename Stream>
 bool SerializeVector(Stream& stream, CVector& vector)

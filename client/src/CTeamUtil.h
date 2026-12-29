@@ -10,6 +10,8 @@ namespace TeamUtil
 // the variables of main.scm which are used from here
 enum eGlobal
 {
+    GLOBAL_SAVE_PLACES_SHOWN = 3536,  // 0 - PSAVE1 has to make the pickups again
+    GLOBAL_SAVE_PLACE_COUNT = 3540,
     GLOBAL_LOWRIDER_IS_ACTIVE = 4068,
     GLOBAL_LOWRIDER_SCORE = 4072,
     GLOBAL_ARROWS_STOP = 4176,
