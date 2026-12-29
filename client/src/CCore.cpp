@@ -15,6 +15,7 @@
 #include <CInteractionSync.h>
 #include <CChaosHud.h>
 #include <CChaosMode.h>
+#include <CErrand.h>
 
 semver_t CCore::Version;
 
@@ -29,7 +30,8 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
         return TRUE;
     }
     if (CInteractionSync::WndProc(message, wParam, lParam) || CEmoteMenu::WndProc(message, wParam, lParam) ||
-        CChaosMode::WndProc(message, wParam, lParam) || CFirstPerson::WndProc(message, wParam, lParam))
+        CChaosMode::WndProc(message, wParam, lParam) || CFirstPerson::WndProc(message, wParam, lParam) ||
+        CErrand::WndProc(message, wParam, lParam))
     {
         return 0;
     }

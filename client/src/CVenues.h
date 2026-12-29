@@ -18,5 +18,6 @@ public:
     static void ShowTray(int tray, const CMatrix& matrix);
     // A model of our own from a folder of CoopAndreas: a dff and a txd with the same name. -1 - there isn't any
     static int LoadModel(const wchar_t* folder, const wchar_t* name);
-    static void ShowModel(int model, const CMatrix& matrix, float light);  // only in this frame, light: 0..1
+    // only in this frame, light: 0..1. The matrix can make it bigger. In the sky the fog doesn't hide it
+    static void ShowModel(int model, const CMatrix& matrix, float light, bool isInSky = false);
 };

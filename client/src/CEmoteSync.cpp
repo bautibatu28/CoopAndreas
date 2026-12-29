@@ -51,6 +51,9 @@ static const SEmote aEmotes[] = {
     {75, "hndshkcb", "GANGS", 0, 0, 0, 0, 0, 3330},
     {76, "hndshkfa", "GANGS", 0, 0, 0, 0, 0, 4170},
     {77, "hndshkfa_swt", "GANGS", 0, 0, 0, 0, 0, 4170},
+
+    // to bury something, see CErrand
+    {90, "BOM_Plant_Loop", "BOMBER"},
 };
 
 static constexpr int FIRST_ANIM_BLOCK_MODEL = 25575;

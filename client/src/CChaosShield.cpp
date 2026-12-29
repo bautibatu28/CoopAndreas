@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CChaosShield.h"
 #include "CChaosTools.h"
+#include "CErrandCrew.h"
 #include "CMountain.h"
 
 // CPedDamageResponseCalculator
@@ -37,6 +38,7 @@ static void __fastcall AccountForPedDamageStats_Hook(SDamage* This, SKIP_EDX, CP
 {
     reinterpret_cast<void(__thiscall*)(SDamage*, CPed*, void*)>(AccountForPedDamageStats_ptr)(This, pPed, pResponse);
     This->amount = CMountain::LimitDamage(pPed, This->amount);
+    This->amount = CErrandCrew::ChangeDamage(pPed, This->amount, This->weapon);
     if (!bActive || !pPed || pPed != FindPlayerPed(0) || !IsExplosive(This->weapon) || (IsPlayer(This->pDamager) && This->pDamager != pPed))
     {
         return;

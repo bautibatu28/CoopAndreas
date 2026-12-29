@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CChaosSky.h"
 #include "CChaosTools.h"
+#include "CCurse.h"
 #include "CRainbowHud.h"
 #include "CSound.h"
 #include "UI/CShapes.h"
@@ -155,6 +156,7 @@ static void CTimeCycle__Update_Hook()
 {
     plugin::CallDyn(CTimeCycle__Update_ptr);
     ChangeColours();
+    CCurse::ChangeColours();
 }
 
 // The fireworks. Everybody has the same ones: around the host, or around himself if he is far away

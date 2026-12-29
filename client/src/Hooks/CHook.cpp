@@ -31,6 +31,7 @@
 #include "CCarPedGenHooks.h"
 #include "CTaskGuard.h"
 #include "CFxGuard.h"
+#include "CPickupGuard.h"
 #include "CCutsceneSkipVote.h"
 
 void CHook::Init()
@@ -59,6 +60,7 @@ void CHook::Init()
     CCheatGuard::Init();
     CTaskGuard::Init();
     CFxGuard::Init();
+    CPickupGuard::Init();
     SaveLoadHooks::InjectHooks();
     CRadarSync::InjectHooks();
     COnscreenTimerSync::InjectHooks();

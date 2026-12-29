@@ -22,7 +22,13 @@ static constexpr const wchar_t* aNames[FILE_COUNT] = {
     L"punal", L"llamada-chicas", L"llamada-fan", L"llamada-encuesta", L"llamada-espera", L"llamada-remis", L"llamada-paquete",
     L"llamada-taller", L"llamada-ovni", L"fan", L"perdiste", L"espera-musica", L"ovni",
     L"bigfoot-habla", L"mono-grunido1", L"mono-grunido2", L"mono-golpe", L"mono-cae", L"mono-rugido", L"mono-lejos", L"yeti-1", L"yeti-2",
-    L"yeti-3", L"yeti-4", L"yeti-5", L"yeti-6", L"yeti-7", L"yeti-8", L"llamada-monte"};
+    L"yeti-3", L"yeti-4", L"yeti-5", L"yeti-6", L"yeti-7", L"yeti-8", L"llamada-monte",
+    L"vagabundo-1", L"vagabundo-2", L"vagabundo-3", L"vagabundo-4", L"vagabundo-5", L"vagabundo-6", L"vagabundo-7", L"vagabundo-8",
+    L"vagabundo-9", L"vagabundo-10", L"vagabundo-11", L"vagabundo-12", L"vagabundo-13", L"vecino", L"cura-1", L"cura-2", L"hippie-1",
+    L"hippie-2", L"reportero-1", L"reportero-2", L"reportero-3", L"reportero-4", L"guardia", L"soja-1", L"soja-2", L"noticia-1",
+    L"noticia-2", L"noticia-3", L"noticia-4",
+    L"maldito-fondo", L"maldito-campana", L"maldito-susurro1", L"maldito-susurro2", L"muerto-1", L"muerto-2", L"muerto-3", L"muerto-4",
+    L"muerto-cae", L"pala-1", L"pala-2", L"fritura"};
 static constexpr int PICTURE_SIZE = 512;
 static constexpr int PICTURE_LEVELS = 4;
 static constexpr size_t MAX_CLIP_SECONDS = 180;

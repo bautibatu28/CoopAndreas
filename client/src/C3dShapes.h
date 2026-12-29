@@ -24,6 +24,9 @@ public:
     // something to be seen from far away
     static void AddColumn(const CVector& bottom, float radius, float height, const SColor& color, float time);
 
+    // a soft light which always looks at the camera
+    static void AddGlow(const CVector& center, float radius, const SColor& color);
+
     static void Flush();
 
 private:

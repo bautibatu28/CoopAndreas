@@ -2,6 +2,7 @@
 #include "network/packet_types.h"
 #include "stdafx.h"
 #include "CAccounts.h"
+#include "CErrand.h"
 #include "CStory.h"
 #include "network/packet_handler.h"
 
@@ -93,4 +94,9 @@ PACKET_HANDLER(ePacketType::PLAYER_ACCOUNT, Packets::Players::PlayerAccount* pPl
 PACKET_HANDLER(ePacketType::STORY_EVENT, Packets::Story::StoryEvent* pStoryEvent, CNetworkPlayer* pNetworkPlayer)
 {
     CStory::Handle(*pStoryEvent, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::ERRAND_EVENT, Packets::Errand::ErrandEvent* pErrandEvent, CNetworkPlayer* pNetworkPlayer)
+{
+    CErrand::Handle(*pErrandEvent, pNetworkPlayer);
 }

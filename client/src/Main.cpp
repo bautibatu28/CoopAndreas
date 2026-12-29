@@ -1,4 +1,5 @@
 ﻿#include "CBakery.h"
+#include "CErrand.h"
 #include "CMountain.h"
 #include "CScenery.h"
 #include "CSoundWatch.h"
@@ -275,6 +276,7 @@ public:
                 CAutosave::Process();
                 CChaosMode::Process();
                 CMountain::Process();
+                CErrand::Process();
                 CFirstPerson::Process();
 
                 static uint32_t crashHotkeyPressedAt = 0;
@@ -299,6 +301,7 @@ public:
             {
                 CChaosMode::Stop();
                 CMountain::Reset();
+                CErrand::Reset();
                 CTeamPlay::Stop();
                 if (CEmoteSync::IsActive())
                 {
@@ -334,6 +337,7 @@ public:
             CScriptGuard::Draw("el punto de la mision", CNetworkCheckpoint::Process);
             CScriptGuard::Draw("los nombres", CNetworkPlayerNameTag::Process);
             CScriptGuard::Draw("los que estan parados", CScenery::Draw);
+            CScriptGuard::Draw("las milanesas", CErrand::Draw);
             CChat::Draw();
             CChat::DrawInput();
             CEmoteMenu::Draw();

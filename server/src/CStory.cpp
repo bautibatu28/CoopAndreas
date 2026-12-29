@@ -15,16 +15,16 @@ static bool bLoaded = false;
 static uint32_t nLeftAt = 0;  // when he was left to another player
 
 // there may be two servers, one of them in a folder inside of the other one: it is the same game
-static std::filesystem::path GetPath()
+std::filesystem::path CStory::GetPath(const char* name)
 {
     std::error_code error;
     const std::filesystem::path folder = std::filesystem::current_path(error);
     const std::filesystem::path parent = folder.parent_path();
     if (folder.filename() == "server" && (std::filesystem::exists(parent / "server.exe", error) || std::filesystem::exists(parent / "gta_sa.exe", error)))
     {
-        return parent / FILE_NAME;
+        return parent / name;
     }
-    return folder / FILE_NAME;
+    return folder / name;
 }
 
 static void ChooseSpot()
@@ -41,7 +41,7 @@ static void Load()
     }
     bLoaded = true;
     ChooseSpot();
-    std::ifstream file(GetPath());
+    std::ifstream file(CStory::GetPath(FILE_NAME));
     std::string line;
     while (std::getline(file, line))
     {
@@ -57,7 +57,7 @@ static void Load()
 
 static void Save()
 {
-    std::ofstream file(GetPath(), std::ios::trunc);
+    std::ofstream file(CStory::GetPath(FILE_NAME), std::ios::trunc);
     file << "Lo que ya paso en la montana. Para que vuelva a pasar: cerrar el server y borrar este archivo\n";
     file << "montana " << state.stage << '\n';
     if (!file)

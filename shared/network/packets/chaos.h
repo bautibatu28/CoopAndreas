@@ -118,6 +118,12 @@ enum eActor
     ACTOR_FAN,    // he doesn't stop talking
     ACTOR_ALIEN,  // it only looks like one
     ACTOR_BEAST,  // of the mountain
+    ACTOR_DEAD,   // the ones of the errand, see CErrandCrew
+    ACTOR_PRIEST,
+    ACTOR_HIPPIE,
+    ACTOR_THIEF,
+    ACTOR_GUARD,
+    ACTOR_SOY,
     ACTOR_COUNT
 };
 static constexpr int MAX_ACTOR_VARIANT = 7;

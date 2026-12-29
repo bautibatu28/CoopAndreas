@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "network/packets/chaos.h"
 
 // The pedestrians who have a role in an event: the fan, who doesn't stop talking while he is alive, and the aliens, who only look
@@ -13,6 +14,7 @@ public:
     static void HandlePacket(const Packets::Chaos::ChaosActor& packet);
     static void Process();
     static CPed* Find(int actor);  // null - there isn't any here
+    static std::vector<CPed*> FindAll(int actor);  // the ones who are alive
     static void Reset();
     static void Draw();  // what the closest one is saying
 

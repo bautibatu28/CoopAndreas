@@ -133,6 +133,9 @@ void CCustomSkins::Find()
     // and whoever lives on the mountain
     AddFolder(GetFolder(L"caos"), L"bigfoot.dff", 1);
     AddFolder(GetFolder(L"caos"), L"yeti.dff", 1);
+    // the ones of the errand
+    AddFolder(GetFolder(L"caos"), L"vagabundo.dff", 1);
+    AddFolder(GetFolder(L"caos"), L"muerto*.dff", 4);
     nHidden = static_cast<int>(aCustomSkins.size() - visible);
 
     int model = LAST_MODEL;

@@ -59,6 +59,16 @@ void CChaosActors::Cast(CPed* pPed, int role, int variant)
     {
         return;
     }
+    for (SActor& actor : aActors)
+    {
+        if (actor.pedid == pNetworkPed->m_pedId)
+        {
+            actor.actor = role;
+            actor.variant = std::clamp(variant, 0, MAX_ACTOR_VARIANT);
+            Send(actor);
+            return;
+        }
+    }
     SActor actor;
     actor.pedid = pNetworkPed->m_pedId;
     actor.actor = role;
@@ -77,6 +87,8 @@ void CChaosActors::HandlePacket(const Packets::Chaos::ChaosActor& packet)
         if (actor.pedid == packet.pedid)
         {
             actor.heardAt = GetTickCount();
+            actor.actor = packet.actor;  // he may be somebody else now
+            actor.variant = packet.variant;
             return;
         }
     }
@@ -136,7 +148,11 @@ static void Speak(SActor& actor, CPed* pPed)
 
 static void Dress(const SActor& actor, CPed* pPed)
 {
-    const int skin = actor.actor == ACTOR_BEAST ? CCustomSkins::FindHidden(L"bigfoot") : CCustomSkins::GetAlien(actor.variant);
+    static constexpr const wchar_t* aDead[] = {L"muerto1", L"muerto2", L"muerto3", L"muerto4"};
+    const int skin = actor.actor == ACTOR_BEAST   ? CCustomSkins::FindHidden(L"bigfoot")
+                     : actor.actor == ACTOR_DEAD  ? CCustomSkins::FindHidden(aDead[actor.variant % std::size(aDead)])
+                     : actor.actor == ACTOR_ALIEN ? CCustomSkins::GetAlien(actor.variant)
+                                                  : -1;
     if (skin < 0 || CCustomSkins::HasFailed(skin) || pPed->m_nModelIndex == CCustomSkins::GetModel(skin) || !pPed->m_pRwObject ||
         IsInVehicle(pPed) || !CCustomSkins::Load(skin))
     {
@@ -165,6 +181,21 @@ CPed* CChaosActors::Find(int actorType)
         }
     }
     return nullptr;
+}
+
+std::vector<CPed*> CChaosActors::FindAll(int actorType)
+{
+    std::vector<CPed*> aFound;
+    for (const SActor& actor : aActors)
+    {
+        CNetworkPed* pNetworkPed = actor.actor == actorType ? CNetworkPedManager::GetPed(actor.pedid) : nullptr;
+        CPed* pPed = pNetworkPed ? pNetworkPed->m_pPed : nullptr;
+        if (pPed && pPed->m_matrix && pPed->m_pIntelligence && pPed->IsAlive())
+        {
+            aFound.push_back(pPed);
+        }
+    }
+    return aFound;
 }
 
 void CChaosActors::Process()

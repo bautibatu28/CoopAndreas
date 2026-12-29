@@ -99,6 +99,7 @@ struct SShown
     SPiece* pPiece = nullptr;
     CMatrix matrix;
     float light = 1.0f;
+    bool isInSky = false;
 };
 
 static bool bRead = false;
@@ -701,7 +702,7 @@ static void SetLight(SPiece& piece, float night, float light)
 static void DrawPiece(SPiece& piece, const CMatrix& matrix, float night, float light)
 {
     const CVector centre = matrix * piece.centre;
-    if (!piece.pClump || !TheCamera.IsSphereVisible(centre, piece.radius))
+    if (!piece.pClump || !TheCamera.IsSphereVisible(centre, piece.radius * CVector(matrix.right).Magnitude()))
     {
         return;
     }
@@ -808,7 +809,17 @@ static void DrawPieces()
     }
     for (const SShown& shown : aShown)
     {
+        void* pFog = nullptr;
+        if (shown.isInSky)
+        {
+            RwRenderStateGet(rwRENDERSTATEFOGENABLE, &pFog);
+            RwRenderStateSet(rwRENDERSTATEFOGENABLE, reinterpret_cast<void*>(FALSE));
+        }
         DrawPiece(*shown.pPiece, shown.matrix, 0.0f, shown.light);
+        if (shown.isInSky)
+        {
+            RwRenderStateSet(rwRENDERSTATEFOGENABLE, pFog);
+        }
     }
 
     RwRenderStateSet(rwRENDERSTATECULLMODE, pCull);
@@ -826,7 +837,7 @@ void CVenues::ShowTray(int tray, const CMatrix& matrix)
     {
         if (zone.isIn && LoadPiece(it->second, zone.dictionary, GetFolder(L"locales") + GetWide(it->second.file)))
         {
-            aShown.push_back({&it->second, matrix, 1.0f});
+            aShown.push_back({&it->second, matrix, 1.0f, false});
             return;
         }
     }
@@ -836,7 +847,7 @@ int CVenues::LoadModel(const wchar_t* folder, const wchar_t* name)
 {
     if (aModels.capacity() == 0)
     {
-        aModels.reserve(8);  // aShown points to them
+        aModels.reserve(16);  // aShown points to them
     }
     const std::wstring path = GetFolder(folder) + name;
     for (size_t i = 0; i < aModels.size(); i++)
@@ -860,11 +871,11 @@ int CVenues::LoadModel(const wchar_t* folder, const wchar_t* name)
                : -1;
 }
 
-void CVenues::ShowModel(int model, const CMatrix& matrix, float light)
+void CVenues::ShowModel(int model, const CMatrix& matrix, float light, bool isInSky)
 {
     if (model >= 0 && model < static_cast<int>(aModels.size()) && aModels[model].piece.pClump)
     {
-        aShown.push_back({&aModels[model].piece, matrix, light});
+        aShown.push_back({&aModels[model].piece, matrix, light, isInSky});
     }
 }
 

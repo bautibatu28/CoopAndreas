@@ -42,6 +42,18 @@ enum eChaosFile
     FILE_COOK_FIRST,
     FILE_COOK_LAST = FILE_COOK_FIRST + 7,
     FILE_TOLD_YOU,    // somebody who already knew it
+    FILE_VOICE_FIRST,  // the lines of the errand, see CErrandVoices
+    FILE_VOICE_LAST = FILE_VOICE_FIRST + 28,
+    FILE_CURSE,       // what is under everything while it lasts
+    FILE_CURSE_BELL,
+    FILE_CURSE_WHISPER,
+    FILE_CURSE_WHISPER_2,
+    FILE_DEAD_1,
+    FILE_DEAD_LAST = FILE_DEAD_1 + 3,
+    FILE_DEAD_DIES,
+    FILE_DIG_1,
+    FILE_DIG_2,
+    FILE_FRYING,
     FILE_COUNT
 };
 

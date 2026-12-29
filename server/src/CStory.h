@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include "network/packets/story.h"
 
 class CNetworkPlayer;
@@ -12,4 +13,5 @@ public:
     static void SendTo(CNetworkPlayer* pNetworkPlayer);
     static void Handle(const Packets::Story::StoryEvent& packet, CNetworkPlayer* pNetworkPlayer);
     static void HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlayer);
+    static std::filesystem::path GetPath(const char* name);  // next to the server
 };

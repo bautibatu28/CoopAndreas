@@ -8,16 +8,18 @@
 #include "CCustomSkins.h"
 #include "CLocalPeds.h"
 #include "CModLog.h"
+#include "CSceneTools.h"
 #include "CServerTime.h"
 #include "CSound.h"
 #include "CVenues.h"
 #include "CWallet.h"
 #include <CCoronas.h>
-#include <CMessages.h>
-#include <map>
 
 using namespace ChaosTools;
 using namespace StoryShared;
+using SceneTools::FindFloor;
+using SceneTools::Look;
+using SceneTools::Smooth;
 
 // Places. The heights are looked for when somebody is there
 
@@ -39,13 +41,6 @@ static constexpr uint32_t STEW_PAUSE_MS = 5 * 60 * 1000;
 static Packets::Story::StoryState state;
 static bool bKnown = false;
 
-static CVector FindFloor(const CVector& place)
-{
-    bool isFound = false;
-    const float ground = CWorld::FindGroundZFor3DCoord(place.x, place.y, place.z + 4.0f, &isFound, nullptr);
-    return CVector(place.x, place.y, isFound && std::abs(ground - place.z) < 9.0f ? ground : place.z);
-}
-
 static bool IsNight()
 { return CClock::ms_nGameClockHours >= 22 || CClock::ms_nGameClockHours < 5; }
 
@@ -65,26 +60,6 @@ static bool HasBegunFor(uint32_t ms)
 static bool IsMine()
 { return state.hasOwner && IsMe(state.owner); }
 
-// The subtitles of the game itself
-
-static char* GetGameText(const std::wstring& text)
-{
-    static std::map<std::wstring, std::string> aTexts;  // the game keeps the pointers
-    static const std::pair<wchar_t, char> aLetters[] = {{0xE1, '\x98'}, {0xE9, '\x9E'}, {0xED, '\xA2'}, {0xF3, '\xA6'}, {0xFA, '\xAA'},
-        {0xF1, '\xAE'}, {0xC1, '\x81'}, {0xC9, '\x87'}, {0xCD, '\x8B'}, {0xD3, '\x8F'}, {0xDA, '\x93'}, {0xD1, '\xAD'}, {0xBF, '\xAF'},
-        {0xA1, '^'}};
-    std::string& result = aTexts[text];
-    if (result.empty())
-    {
-        for (wchar_t letter : text)
-        {
-            const auto it = std::find_if(std::begin(aLetters), std::end(aLetters), [letter](const auto& pair) { return pair.first == letter; });
-            result += it != std::end(aLetters) ? it->second : letter < 128 ? static_cast<char>(letter) : ' ';
-        }
-    }
-    return result.data();
-}
-
 static void ShowSubtitles(eChaosFile file, float time)
 {
     static const SSubtitle* pShown = nullptr;
@@ -98,7 +73,7 @@ static void ShowSubtitles(eChaosFile file, float time)
     }
     if (pNow && pNow != pShown)
     {
-        CMessages::AddMessageJumpQ(GetGameText(pNow->text), static_cast<unsigned int>((pNow->end - time) * 1000.0f), 1, false);
+        SceneTools::ShowSubtitle(pNow->text, pNow->end - time);
     }
     pShown = pNow;
 }
@@ -136,27 +111,8 @@ bool CMountain::IsInScene()
 static float GetSceneTime()
 { return static_cast<int32_t>(g_serverTime - nSceneAt) / 1000.0f; }
 
-static float Smooth(float t)
-{
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 static CVector GetAround(float angle, float distance, float height)
-{
-    const float a = fSceneHeading + angle;
-    return CVector(scenePlace.x - std::sin(a) * distance, scenePlace.y + std::cos(a) * distance, scenePlace.z + height);
-}
-
-static void Look(const CVector& from, const CVector& to)
-{
-    // not from the inside of the mountain
-    bool isFound = false;
-    const float ground = CWorld::FindGroundZFor3DCoord(from.x, from.y, from.z + 25.0f, &isFound, nullptr);
-    const float height = isFound ? std::max(from.z, ground + 0.8f) : from.z;
-    Command<Commands::SET_FIXED_CAMERA_POSITION>(from.x, from.y, height, 0.0f, 0.0f, 0.0f);
-    Command<Commands::POINT_CAMERA_AT_POINT>(to.x, to.y, to.z, 2);
-}
+{ return SceneTools::GetAround(scenePlace, fSceneHeading, angle, distance, height); }
 
 static void BeginScene(eScene scene, CPlayerPed* pPlayer)
 {
@@ -166,9 +122,7 @@ static void BeginScene(eScene scene, CPlayerPed* pPlayer)
     fSceneHeading = state.heading;
     nStep = -1;
     bPlayed = false;
-    Command<Commands::SET_PLAYER_CONTROL>(0, false);
-    Command<Commands::SWITCH_WIDESCREEN>(true);
-    SetInvincible(true);
+    SceneTools::Begin();
     const int skin = CCustomSkins::FindHidden(scene == SCENE_TAKEN ? L"bigfoot" : L"yeti");
     pActor = CLocalPeds::Create(scene == SCENE_TAKEN ? 7 : 168, skin, scenePlace + CVector(0.0f, 0.0f, 1.0f), fSceneHeading, 0);
     CModLog::Write("Montana: empieza la escena %d", scene);
@@ -185,12 +139,7 @@ static void EndScene()
     CSound::StopClip(nVoice);
     CSound::StopClip(nHum);
     nVoice = nHum = 0;
-    Command<Commands::SWITCH_WIDESCREEN>(false);
-    Command<Commands::RESTORE_CAMERA_JUMPCUT>();
-    Command<Commands::SET_CAMERA_BEHIND_PLAYER>();
-    Command<Commands::SET_PLAYER_CONTROL>(0, true);
-    SetInvincible(false);
-    ProtectFromFall(3000);
+    SceneTools::End();
 }
 
 static bool IsStep(int step)  // only the first time

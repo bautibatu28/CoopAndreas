@@ -1,3 +1,5 @@
+#include "CErrand.h"
+#include "CErrandCrew.h"
 #include "CMountain.h"
 #include "network/packets/players.h"
 #include "network/packet_types.h"
@@ -278,4 +280,14 @@ PACKET_HANDLER(ePacketType::REBUILD_PLAYER, Packets::Players::RebuildPlayer* pRe
 
         //CStatsSync::ApplyLocalContext();
     }
+}
+
+PACKET_HANDLER(ePacketType::ERRAND_STATE, Packets::Errand::ErrandState* pErrandState)
+{
+    CErrand::HandlePacket(*pErrandState);
+}
+
+PACKET_HANDLER(ePacketType::ERRAND_GRANT, Packets::Errand::ErrandGrant* pErrandGrant)
+{
+    CErrandCrew::HandlePacket(*pErrandGrant);
 }

@@ -16,6 +16,7 @@
 #include "CChaosStrike.h"
 #include "CChaosTools.h"
 #include "CModLog.h"
+#include "CErrand.h"
 #include "CMountain.h"
 #include "CRainbowHud.h"
 #include "CScriptGuard.h"
@@ -72,7 +73,7 @@ static std::string GetPlainName(const SChaosEffect& effect)
 bool CChaosMode::IsPaused()
 {
     return CTheScripts::IsPlayerOnAMission() || CCutsceneMgr::ms_running || CCutsceneMgr::ms_cutsceneProcessing ||
-           CMountain::IsInScene() || !FindPlayerPed(0);
+           CMountain::IsInScene() || CErrand::IsBusy() || !FindPlayerPed(0);
 }
 
 // The effects of this player

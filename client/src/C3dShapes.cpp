@@ -205,6 +205,27 @@ void C3dShapes::AddColumn(const CVector& bottom, float radius, float height, con
     }
 }
 
+void C3dShapes::AddGlow(const CVector& center, float radius, const SColor& color)
+{
+    static constexpr int SEGMENTS = 8;
+    const CMatrix& camera = TheCamera.m_mCameraMatrix;
+    const auto place = [&](float part, float turn)
+    { return center + camera.right * (cosf(turn) * radius * part) + camera.at * (sinf(turn) * radius * part); };
+    const SColor middle = {color.red, color.green, color.blue, color.alpha * 0.55f};
+    const SColor none = {color.red, color.green, color.blue, 0.0f};
+    for (int i = 0; i < SEGMENTS; i++)
+    {
+        const float from = FULL_TURN * i / SEGMENTS;
+        const float to = FULL_TURN * (i + 1) / SEGMENTS;
+        const CVector aInner[4] = {center, place(0.4f, from), place(0.4f, to), center};
+        const SColor aInnerColors[4] = {color, middle, middle, color};
+        AddQuad(ms_light, aInner, aInnerColors);
+        const CVector aOuter[4] = {place(0.4f, from), place(0.4f, to), place(1.0f, to), place(1.0f, from)};
+        const SColor aOuterColors[4] = {middle, middle, none, none};
+        AddQuad(ms_light, aOuter, aOuterColors);
+    }
+}
+
 void C3dShapes::Draw(SBatch& batch)
 {
     if (!batch.aIndices.empty() && RwIm3DTransform(batch.aVertices.data(), static_cast<RwUInt32>(batch.aVertices.size()), nullptr,
