@@ -352,17 +352,17 @@ enum eBikeNews
     BIKE_ROUND,  // from the judge
 };
 
-struct SCell
+struct SGameCell
 {
     int x = 0;
     int y = 0;
-    bool operator==(const SCell& other) const { return x == other.x && y == other.y; }
+    bool operator==(const SGameCell& other) const { return x == other.x && y == other.y; }
 };
 
 struct SBike
 {
     std::vector<std::pair<int, int>> aTurns;  // the tick and the direction from then on
-    std::vector<SCell> aPath;                 // where it was in each tick
+    std::vector<SGameCell> aPath;                 // where it was in each tick
     int known = 0;                            // the last tick that its player has told
     int crashedAt = -1;                       // tick
 };
@@ -405,7 +405,7 @@ static int GetBikeDirection(const SBike& bike, int tick)
     return direction;
 }
 
-static SCell GetNextCell(SCell cell, int direction)
+static SGameCell GetNextCell(SGameCell cell, int direction)
 {
     static constexpr int aX[4] = {1, 0, -1, 0};
     static constexpr int aY[4] = {0, 1, 0, -1};
@@ -414,7 +414,7 @@ static SCell GetNextCell(SCell cell, int direction)
     return cell;
 }
 
-static bool IsInField(const SCell& cell)
+static bool IsInField(const SGameCell& cell)
 { return cell.x >= 0 && cell.y >= 0 && cell.x < BIKES_WIDTH && cell.y < BIKES_HEIGHT; }
 
 static void MoveBike(SBike& bike, int tick)
@@ -459,7 +459,7 @@ static int FindCrash(int side)
     aOwn.assign(BIKES_WIDTH * BIKES_HEIGHT, false);
     for (int i = 0; i < static_cast<int>(bike.aPath.size()); i++)
     {
-        const SCell& cell = bike.aPath[i];
+        const SGameCell& cell = bike.aPath[i];
         if (!IsInField(cell))
         {
             return i;
@@ -475,7 +475,7 @@ static int FindCrash(int side)
     return -1;
 }
 
-static bool IsFree(const SCell& cell)
+static bool IsFree(const SGameCell& cell)
 {
     if (!IsInField(cell))
     {
@@ -491,7 +491,7 @@ static bool IsFree(const SCell& cell)
     return true;
 }
 
-static int GetFreeWay(SCell cell, int direction, int limit)
+static int GetFreeWay(SGameCell cell, int direction, int limit)
 {
     int count = 0;
     while (count < limit && IsFree(cell = GetNextCell(cell, direction)))
@@ -511,7 +511,7 @@ static void SteerMachine(int tick)
     }
     nLastTick = tick;
     const int direction = GetBikeDirection(bike, tick);
-    const SCell cell = bike.aPath.back();
+    const SGameCell cell = bike.aPath.back();
     const int ahead = GetFreeWay(cell, direction, 30);
     if (ahead > 4 && rand() % 26 != 0)
     {
@@ -1315,7 +1315,7 @@ static void DrawBikesShapes(const SBoard& board)
     for (int side = 0; side < 2; side++)
     {
         const SBike& bike = aBikes[side];
-        const std::vector<SCell>& aPath = bike.aPath;
+        const std::vector<SGameCell>& aPath = bike.aPath;
         const bool isOff = bike.crashedAt >= 0;
         const SShapeColor color = aColors[side].WithAlpha(isOff ? 0.4f : 0.95f);
         // whole straight pieces, there are many cells

@@ -22,7 +22,7 @@ struct SIcon
     CVector position;
 };
 
-struct SPiece
+struct SMapPiece
 {
     int slot = 0;
     uint32_t place = 0;
@@ -30,7 +30,7 @@ struct SPiece
 };
 
 static std::vector<SIcon> aIcons;
-static std::vector<SPiece> aPieces;
+static std::vector<SMapPiece> aPieces;
 static int nImage = -1;
 
 // The pieces of the map. They are read by the game when it needs them, only from another file
@@ -84,7 +84,7 @@ static void ReadMap()
 // the game may have read its own list again, when another game is loaded
 static void SetMap()
 {
-    for (const SPiece& piece : aPieces)
+    for (const SMapPiece& piece : aPieces)
     {
         CStreamingInfo& info = CStreaming::ms_aInfoForModel[FIRST_TXD + piece.slot];
         if (info.m_nImgId == nImage && info.m_nCdPosn == piece.place)

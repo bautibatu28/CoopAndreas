@@ -15,7 +15,7 @@ static constexpr float NEAR_ENOUGH = 16.0f;
 static constexpr float FAR_AWAY = 130.0f;
 static constexpr float CRUISE_SPEED = 38.0f;
 
-struct STeam
+struct SHitmenTeam
 {
     int vehicle = 0;  // handles, 0 - they came on foot
     int aPeds[SEATS]{};
@@ -25,7 +25,7 @@ struct STeam
     bool isOut = false;
 };
 
-static std::vector<STeam> aTeams;
+static std::vector<SHitmenTeam> aTeams;
 static uint32_t nNextAt = 0;
 
 static bool IsTimeFor(uint32_t time)
@@ -97,7 +97,7 @@ static bool SendCar(CPlayerPed* pPlayer)
     pVehicle->m_nPrimaryColor = 0;
     pVehicle->m_nSecondaryColor = 0;
 
-    STeam team;
+    SHitmenTeam team;
     team.vehicle = CPools::GetVehicleRef(pVehicle);
     team.createdAt = team.movedAt = GetTickCount();
     for (int seat = 0; seat < SEATS; seat++)
@@ -137,7 +137,7 @@ static bool SendCar(CPlayerPed* pPlayer)
 
 static void SendOnFoot(CPlayerPed* pPlayer)
 {
-    STeam team;
+    SHitmenTeam team;
     team.createdAt = GetTickCount();
     team.isOut = true;
     const float angle = GetRandom(0.0f, 6.28f);
@@ -159,7 +159,7 @@ static void SendOnFoot(CPlayerPed* pPlayer)
     aTeams.push_back(team);
 }
 
-static void Order(STeam& team, int seat, CPed* pPed, CPlayerPed* pPlayer)
+static void Order(SHitmenTeam& team, int seat, CPed* pPed, CPlayerPed* pPlayer)
 {
     if (GetTickCount() - team.aOrderedAt[seat] < ORDER_MS)
     {
@@ -194,7 +194,7 @@ static void Order(STeam& team, int seat, CPed* pPed, CPlayerPed* pPlayer)
 }
 
 // false - there is nobody left, or they are too far away
-static bool ProcessTeam(STeam& team, CPlayerPed* pPlayer)
+static bool ProcessTeam(SHitmenTeam& team, CPlayerPed* pPlayer)
 {
     const uint32_t now = GetTickCount();
     const CVector target = pPlayer->GetPosition();
@@ -266,7 +266,7 @@ void CChaosHitmen::Process()
 
 void CChaosHitmen::End()
 {
-    for (const STeam& team : aTeams)
+    for (const SHitmenTeam& team : aTeams)
     {
         for (int handle : team.aPeds)
         {

@@ -12,7 +12,7 @@ static constexpr float FAR_AWAY = 220.0f;
 static constexpr size_t MAX_ROCKETS = 14;
 static constexpr size_t MAX_BOMBS = 10;
 
-struct SRocket
+struct SStrikeRocket
 {
     CVector from;
     CVector target;
@@ -25,7 +25,7 @@ struct SVehicleBomb
     uint32_t createdAt = 0;
 };
 
-static std::vector<SRocket> aRockets;
+static std::vector<SStrikeRocket> aRockets;
 static std::vector<SVehicleBomb> aVehicleBombs;
 
 bool CChaosStrike::CanHit(CPlayerPed* pPed)
@@ -51,7 +51,7 @@ void CChaosStrike::AddRocket(const CVector& target)
         return;
     }
     const float angle = GetRandom(0.0f, 6.28f);
-    SRocket rocket;
+    SStrikeRocket rocket;
     rocket.target = target;
     rocket.from = CVector(target.x + cosf(angle) * 26.0f, target.y + sinf(angle) * 26.0f, target.z + 85.0f);
     rocket.startedAt = GetTickCount();
@@ -125,7 +125,7 @@ void CChaosStrike::Process()
 
     for (size_t i = 0; i < aRockets.size();)
     {
-        const SRocket rocket = aRockets[i];
+        const SStrikeRocket rocket = aRockets[i];
         if (GetTickCount() - rocket.startedAt < ROCKET_FALL_MS)
         {
             i++;
@@ -275,7 +275,7 @@ void CChaosStrike::DrawInWorld()
     const uint32_t now = GetTickCount();
     for (size_t i = 0; i < aRockets.size(); i++)
     {
-        const SRocket& rocket = aRockets[i];
+        const SStrikeRocket& rocket = aRockets[i];
         const float part = std::clamp(static_cast<float>(now - rocket.startedAt) / ROCKET_FALL_MS, 0.0f, 1.0f);
         CVector direction = rocket.target - rocket.from;
         const float whole = direction.Magnitude();

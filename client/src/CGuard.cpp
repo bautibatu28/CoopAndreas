@@ -624,7 +624,7 @@ void CGuard::HandlePacket(const Packets::Guard::GuardState& packet)
             if (bAmHere)
             {
                 CErrandVoices::Say(Line(VOICE_PRESIDENT_1, 13));
-                MissionHud::Failed(L"Perdieron al ~r~presidente~w~.");
+                MissionHud::Failed(L"Perdieron al ~r~presidente~w~. Para empezar de nuevo, vuelvan al ~y~Observatorio~w~.");
                 nTalkedAt = std::max<uint32_t>(GetTickCount(), 1);
             }
             break;

@@ -88,14 +88,14 @@ static float GetClipLength(eChaosFile file, float usual)
 
 // A scene which everybody who is there sees at the same time
 
-enum eScene
+enum eMountainScene
 {
     SCENE_NONE,
     SCENE_TAKEN,
     SCENE_COOK,
 };
 
-static eScene nScene = SCENE_NONE;
+static eMountainScene nScene = SCENE_NONE;
 static uint32_t nSceneAt = 0;  // server time
 static CVector scenePlace;
 static float fSceneHeading = 0.0f;
@@ -116,7 +116,7 @@ static float GetSceneTime()
 static CVector GetAround(float angle, float distance, float height)
 { return SceneTools::GetAround(scenePlace, fSceneHeading, angle, distance, height); }
 
-static void BeginScene(eScene scene, CPlayerPed* pPlayer)
+static void BeginScene(eMountainScene scene, CPlayerPed* pPlayer)
 {
     nScene = scene;
     nSceneAt = state.startedAt;

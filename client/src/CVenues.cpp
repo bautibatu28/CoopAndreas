@@ -56,7 +56,7 @@ struct SDictionary
     bool isTried = false;
 };
 
-struct SPiece
+struct SVenuePiece
 {
     std::string file;
     RpClump* pClump = nullptr;
@@ -76,7 +76,7 @@ struct SOutside
 {
     int model = 0;
     float distance = 0.0f;
-    SPiece piece;
+    SVenuePiece piece;
 };
 
 struct SZone  // an interior
@@ -86,7 +86,7 @@ struct SZone  // an interior
     float radius = 0.0f;
     SDictionary dictionary;
     std::map<int, SChange> changes;
-    std::vector<SPiece> pieces;
+    std::vector<SVenuePiece> pieces;
     std::map<int, std::string> sellers;  // the model of the game -> somebody from CoopAndreas\skins
     std::string music;  // a folder of CoopAndreas
     bool isIn = false;
@@ -95,13 +95,13 @@ struct SZone  // an interior
 struct SOwnModel
 {
     SDictionary dictionary;
-    SPiece piece;
+    SVenuePiece piece;
     std::wstring path;
 };
 
 struct SShown
 {
-    SPiece* pPiece = nullptr;
+    SVenuePiece* pPiece = nullptr;
     CMatrix matrix;
     float light = 1.0f;
     bool isInSky = false;
@@ -115,7 +115,7 @@ static std::vector<SOutside> aOutside;
 static std::vector<SPlace> aPlaces;
 static uint32_t nLookedAt = 0;
 static std::vector<SZone> aZones;
-static std::map<int, SPiece> aTrays;
+static std::map<int, SVenuePiece> aTrays;
 static std::vector<SOwnModel> aModels;
 static std::vector<SShown> aShown;
 static std::map<std::string, std::string> aTexts;
@@ -238,7 +238,7 @@ static void ReadLine(const std::string& line)
     }
     else if (what == "zpieza" || what == "bandeja")
     {
-        SPiece piece;
+        SVenuePiece piece;
         int tray = 0;
         if (what == "bandeja")
         {
@@ -434,7 +434,7 @@ static RwTexDictionary* GetDictionary(int slot)
     return pTxd ? pTxd->m_pRwDictionary : nullptr;
 }
 
-static bool LoadPiece(SPiece& piece, const SDictionary& dictionary, const std::wstring& path)
+static bool LoadPiece(SVenuePiece& piece, const SDictionary& dictionary, const std::wstring& path)
 {
     if (piece.isTried)
     {
@@ -466,7 +466,7 @@ static bool LoadPiece(SPiece& piece, const SDictionary& dictionary, const std::w
     RpClumpForAllAtomics(
         piece.pClump,
         [](RpAtomic* pAtomic, void* pData) -> RpAtomic* {
-            SPiece& piece = *static_cast<SPiece*>(pData);
+            SVenuePiece& piece = *static_cast<SVenuePiece*>(pData);
             const RwSphere& sphere = pAtomic->geometry->morphTarget[0].boundingSphere;
             piece.centre = CVector(sphere.center.x, sphere.center.y, sphere.center.z);
             piece.radius = std::max(sphere.radius, 0.1f);
@@ -794,7 +794,7 @@ static void Prepare()
 static float GetNight()
 { return std::clamp(*reinterpret_cast<float*>(0x8D12C0), 0.0f, 1.0f); }  // CCustomBuildingDNPipeline::m_fDNBalanceParam
 
-static void SetLight(SPiece& piece, float night, float light)
+static void SetLight(SVenuePiece& piece, float night, float light)
 {
     const float wanted = night + light * 10.0f;
     if (std::abs(piece.shown - wanted) < NIGHT_STEP)
@@ -820,7 +820,7 @@ static void SetLight(SPiece& piece, float night, float light)
         const_cast<std::pair<float, float>*>(&how));
 }
 
-static void DrawPiece(SPiece& piece, const CMatrix& matrix, float night, float light)
+static void DrawPiece(SVenuePiece& piece, const CMatrix& matrix, float night, float light)
 {
     const CVector centre = matrix * piece.centre;
     if (!piece.pClump || !TheCamera.IsSphereVisible(centre, piece.radius * CVector(matrix.right).Magnitude()))
@@ -920,7 +920,7 @@ static void DrawPieces()
     still.SetUnity();
     for (SZone& zone : aZones)
     {
-        for (SPiece& piece : zone.pieces)
+        for (SVenuePiece& piece : zone.pieces)
         {
             if (zone.isIn && LoadPiece(piece, zone.dictionary, GetFolder(L"locales") + GetWide(piece.file)))
             {

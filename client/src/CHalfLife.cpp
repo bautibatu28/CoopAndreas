@@ -29,7 +29,7 @@ static constexpr float BLAST_FORCE = 720.0f;    // units per second
 static constexpr float BLAST_DAMAGE = 9.0f;     // to himself. In the original he would be dead after two
 static constexpr float FALL_DAMAGE = 10.0f;
 
-struct SRocket
+struct SHalfRocket
 {
     uint32_t owner = 0;
     uint32_t number = 0;
@@ -56,7 +56,7 @@ static float fBest = 0.0f;
 static float fHealth = 0.0f;  // of the last frame
 static uint32_t nPainAt = 0;
 static uint32_t nNumber = 0;
-static std::vector<SRocket> aRockets;
+static std::vector<SHalfRocket> aRockets;
 
 static int nWeaponBefore = 0;  // the heavy one that he had, and the one in his hand
 static int nAmmoBefore = 0;
@@ -238,7 +238,7 @@ static void AddRocket(uint32_t owner, uint32_t number, bool isMine, const CVecto
     {
         return;
     }
-    SRocket rocket;
+    SHalfRocket rocket;
     rocket.owner = owner;
     rocket.number = number;
     rocket.isMine = isMine;
@@ -320,7 +320,7 @@ void CHalfLife::HandlePacket(const Packets::Chaos::HalfRocket& packet)
         }
         return;
     }
-    for (SRocket& rocket : aRockets)
+    for (SHalfRocket& rocket : aRockets)
     {
         if (rocket.owner == owner && rocket.number == packet.number && rocket.isFlying)
         {
@@ -336,7 +336,7 @@ void CHalfLife::ProcessRockets()
     static constexpr uint32_t SMOKE_MS = 1300;
     const float step = std::min(CTimer::ms_fTimeStep / 50.0f, 0.1f);
     const uint32_t now = GetTickCount();
-    for (SRocket& rocket : aRockets)
+    for (SHalfRocket& rocket : aRockets)
     {
         while (!rocket.aSmoke.empty() && now - rocket.aSmoke.front().second > SMOKE_MS)
         {
@@ -380,7 +380,7 @@ void CHalfLife::ProcessRockets()
             }
         }
     }
-    aRockets.erase(std::remove_if(aRockets.begin(), aRockets.end(), [](const SRocket& rocket) { return !rocket.isFlying && rocket.aSmoke.empty(); }),
+    aRockets.erase(std::remove_if(aRockets.begin(), aRockets.end(), [](const SHalfRocket& rocket) { return !rocket.isFlying && rocket.aSmoke.empty(); }),
         aRockets.end());
 }
 
@@ -553,7 +553,7 @@ static void DrawRockets()
 {
     static constexpr float SMOKE_MS = 1300.0f;
     const uint32_t now = GetTickCount();
-    for (const SRocket& rocket : aRockets)
+    for (const SHalfRocket& rocket : aRockets)
     {
         for (const auto& smoke : rocket.aSmoke)
         {

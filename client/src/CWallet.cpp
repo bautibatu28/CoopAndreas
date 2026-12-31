@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CWallet.h"
 #include "CBakery.h"
+#include "CBlackScreen.h"
 #include "CLocalPeds.h"
 #include "CErrand.h"
 #include "CGuard.h"
@@ -29,6 +30,7 @@ static void __cdecl InitialiseWhenRestarting_Hook()
     CMountain::HandleRestart();
     CErrand::HandleRestart();
     CGuard::HandleRestart();
+    CBlackScreen::HandleRestart();
 
     bRestarting = true;
     reinterpret_cast<void(__cdecl*)()>(InitialiseWhenRestarting_ptr)();

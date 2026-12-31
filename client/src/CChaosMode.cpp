@@ -802,12 +802,13 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
             return;
         }
         int id = word == L"ya" || word == L"efecto" ? _wtoi(rest.c_str()) : CChaosEffects::EFFECT_EXPLOSION;
-        if (word == L"efecto" && !IsAvailable(id, true))
+        const bool isRandom = word == L"ya" && id == 0;
+        if ((word == L"efecto" || (word == L"ya" && !isRandom)) && !IsAvailable(id, true))
         {
             Say("Ese efecto no existe o ahora no se puede");
             return;
         }
-        if (word == L"ya")
+        if (isRandom)
         {
             std::vector<int> aIds = GetAvailable(false);
             if (aIds.empty())

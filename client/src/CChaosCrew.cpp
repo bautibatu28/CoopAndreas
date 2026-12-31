@@ -22,7 +22,7 @@ struct SFan
     int order = 0;
 };
 
-enum eOrder
+enum eCrewOrder
 {
     ORDER_NONE,
     ORDER_FOLLOW,

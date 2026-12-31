@@ -328,7 +328,8 @@ static float GetLinesLength(std::initializer_list<eVoice> aLines, size_t count, 
 static constexpr float SPEECH_PAUSE = 0.55f;
 static constexpr float SPEECH_BEGINS_AT = 1.6f;
 static constexpr std::initializer_list<eVoice> SPEECH = {VOICE_PRESIDENT_1, static_cast<eVoice>(VOICE_PRESIDENT_1 + 1),
-    static_cast<eVoice>(VOICE_PRESIDENT_1 + 2), VOICE_KEEPER_1, static_cast<eVoice>(VOICE_KEEPER_1 + 1)};
+    static_cast<eVoice>(VOICE_PRESIDENT_1 + 2), static_cast<eVoice>(VOICE_PRESIDENT_1 + 13), VOICE_KEEPER_1, static_cast<eVoice>(VOICE_KEEPER_1 + 1)};
+static constexpr int HIS_LINES = 4;
 
 static float GetSpeechLine(int line)
 { return SPEECH_BEGINS_AT + GetLinesLength(SPEECH, line, SPEECH_PAUSE); }
@@ -340,18 +341,26 @@ static bool PlaySpeech()
     {
         Look(FromPodium(17.0f, -9.0f, 5.5f), FromPodium(0.0f, 0.0f, 1.4f));
         CSound::Play(SOUND_START, 0.4f);
+        Command<Commands::REQUEST_ANIMATION>("OTB");
     }
     int step = 1;
     for (int line = 0; line < static_cast<int>(SPEECH.size()); line++, step += 2)
     {
         const eVoice voice = *(SPEECH.begin() + line);
         const float begin = GetSpeechLine(line);
-        const bool isHis = line < 3;
+        const bool isHis = line < HIS_LINES;
         if (time > begin && IsStep(step))
         {
             CPed* pSpeaker = isHis ? pPresident : pKeeper;
             CErrandVoices::Say(voice);
-            PlayOn(pSpeaker, isHis ? "IDLE_CHAT" : "phone_talk", "PED", true);
+            if (line == 0)
+            {
+                PlayOn(pSpeaker, "wtchrace_win", "OTB", false);  // both arms up, for the people who have come
+            }
+            else
+            {
+                PlayOn(pSpeaker, isHis ? "IDLE_CHAT" : "phone_talk", "PED", true);
+            }
             switch (line)
             {
                 case 1:
@@ -361,9 +370,12 @@ static bool PlaySpeech()
                     Look(FromPodium(-3.6f, 2.4f, 3.0f), FromPodium(9.0f, -1.0f, 1.2f));
                     break;
                 case 3:
-                    Look(FromPodium(0.9f, 6.2f, 1.75f), FromPodium(-1.5f, 4.6f, 1.6f));
+                    Look(FromPodium(4.4f, -1.9f, 1.7f), FromPodium(0.0f, 0.0f, 1.9f));
                     break;
                 case 4:
+                    Look(FromPodium(0.9f, 6.2f, 1.75f), FromPodium(-1.5f, 4.6f, 1.6f));
+                    break;
+                case 5:
                     Look(FromPodium(3.4f, 3.0f, 1.5f), FromPodium(-1.5f, 4.6f, 1.5f));
                     PlayOn(pKeeper, "shout_01", "ON_LOOKERS", false);
                     break;
@@ -371,13 +383,18 @@ static bool PlaySpeech()
                     break;
             }
         }
+        // he has greeted them, now he speaks
+        if (line == 0 && time > begin + std::min(CErrandVoices::GetLength(voice) * 0.6f, 3.2f) && IsStep(step + 1))
+        {
+            PlayOn(pPresident, "IDLE_CHAT", "PED", true);
+        }
         // the light of the glass, over there
-        if (line == 3 && time > begin + CErrandVoices::GetLength(voice) * 0.45f && IsStep(step + 1))
+        if (line == HIS_LINES && time > begin + CErrandVoices::GetLength(voice) * 0.45f && IsStep(step + 1))
         {
             Look(FromPodium(5.5f, 0.6f, 1.2f), GLINT);
         }
         // his face, before the last thing that he says
-        if (line == 2 && time > begin + CErrandVoices::GetLength(voice) * 0.5f && IsStep(step + 1))
+        if (line == HIS_LINES - 1 && time > begin + CErrandVoices::GetLength(voice) * 0.55f && IsStep(step + 1))
         {
             Look(FromPodium(2.2f, -0.7f, 2.05f), FromPodium(0.0f, 0.0f, 2.05f));
         }

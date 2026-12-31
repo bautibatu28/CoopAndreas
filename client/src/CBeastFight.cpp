@@ -74,7 +74,7 @@ struct SStone
     bool hasHitMe = false;
 };
 
-struct SPiece
+struct SBeastPiece
 {
     CVector place;
     CVector speed;
@@ -84,7 +84,7 @@ struct SPiece
 };
 
 static std::vector<SStone> aStones;
-static std::vector<SPiece> aPieces;
+static std::vector<SBeastPiece> aPieces;
 static int nModel = -2;
 
 static CVector GetStonePlace(const SStone& stone, float time)
@@ -197,7 +197,7 @@ static void Break(const SStone& stone, const CVector& where, CPlayerPed* pPlayer
     Shake(where, 0.22f);
     for (int i = 0; i < 6 && aPieces.size() < 40; i++)
     {
-        SPiece piece;
+        SBeastPiece piece;
         piece.place = where + CVector(GetNoise(-0.4f, 0.4f), GetNoise(-0.4f, 0.4f), 0.4f);
         piece.speed = CVector(GetNoise(-4.0f, 4.0f), GetNoise(-4.0f, 4.0f), GetNoise(2.0f, 5.5f)) + stone.speed * 0.12f;
         piece.size = GetNoise(0.16f, 0.38f);
@@ -252,7 +252,7 @@ static bool Fly(SStone& stone, CPlayerPed* pPlayer)
 
 static void MovePieces(float step)
 {
-    for (SPiece& piece : aPieces)
+    for (SBeastPiece& piece : aPieces)
     {
         piece.left -= step;
         piece.speed.z -= StoneThrow::GRAVITY * step;
@@ -267,7 +267,7 @@ static void MovePieces(float step)
         }
         ShowStone(piece.place, piece.turn, piece.size * std::min(piece.left * 3.0f, 1.0f));
     }
-    aPieces.erase(std::remove_if(aPieces.begin(), aPieces.end(), [](const SPiece& piece) { return piece.left <= 0.0f; }), aPieces.end());
+    aPieces.erase(std::remove_if(aPieces.begin(), aPieces.end(), [](const SBeastPiece& piece) { return piece.left <= 0.0f; }), aPieces.end());
 }
 
 // where it is going to fall, so whoever looks at the ground has time to go away

@@ -54,6 +54,7 @@ static constexpr SVoice aVoices[VOICE_COUNT] = {
     {L"Presidente", L"Gracias, muchachos. Hace cuarenta a\u00F1os que quiero volver a casa."},
     {L"Presidente", L"No me extra\u00F1en. El que viene tambi\u00E9n es de los nuestros."},
     {L"Presidente", L"D\u00EDganle a mi secretaria... que cancele todo."},
+    {L"Presidente", L"Y mientras tengamos las riendas... \u00A1No tenemos que dejarnos derribar por problemas ajenos! \u00A1Ni por ese peque\u00F1o grupo de mercenarios al servicio de un plato volador! \u00A1Esos imberbes que pretenden que San Andreas delire con ellos!"},
     {L"Custodio", L"Atentos, veo un reflejo en la c\u00FApula. Repito: un reflejo en la c\u00FApula."},
     {L"Custodio", L"\u00A1Francotirador! \u00A1Todos al piso!"},
     {L"Custodio", L"Le peg\u00F3 en el chaleco, est\u00E1 vivo. \u00A1Ll\u00E9venlo a la limusina, ya!"},
@@ -68,21 +69,75 @@ static constexpr SVoice aVoices[VOICE_COUNT] = {
     {L"L\u00EDder de la secta", L"\u00A1Ustedes no saben a qui\u00E9n est\u00E1n llevando!"},
     {L"L\u00EDder de la secta", L"Se los dijimos... No vino a gobernar. Vino a irse."},
     {L"La radio", L"El presidente dej\u00F3 un acto a los tiros y fue visto entrando al desierto."},
-    {L"La radio", L"Desde la Casa de Gobierno aseguran que est\u00E1 de vacaciones. No aclararon en qu\u00E9 planeta."},
 };
 
 static eChaosFile GetFile(eVoice voice)
 { return static_cast<eChaosFile>(FILE_VOICE_FIRST + voice); }
 
 // whoever plays can change it in the .txt of the recording: "@quien ..." and "@texto ..."
-static std::wstring GetText(eVoice voice)
+static std::wstring GetWho(eVoice voice)
 {
     const std::wstring who = CChaosFiles::GetWords(GetFile(voice), "quien");
+    return L"~y~" + (who.empty() ? aVoices[voice].who : who) + L": ~w~";
+}
+
+static std::wstring GetText(eVoice voice)
+{
     const std::wstring text = CChaosFiles::GetWords(GetFile(voice), "texto");
-    return L"~y~" + (who.empty() ? aVoices[voice].who : who) + L": ~w~" + (text.empty() ? aVoices[voice].text : text);
+    return text.empty() ? aVoices[voice].text : text;
 }
 
 static_assert(FILE_VOICE_LAST - FILE_VOICE_FIRST + 1 == VOICE_COUNT, "each line has a file");
+
+// What is too long is read in parts, like the subtitles of the game: two or three lines at the same time
+
+struct SPart
+{
+    std::wstring text;
+    uint32_t beginsAt = 0;
+};
+
+static std::vector<SPart> aParts;
+static size_t nPart = 0;  // the next one
+static bool bShown = false;
+
+static std::vector<std::wstring> Split(const std::wstring& text)
+{
+    static constexpr size_t LONGEST = 125;
+    static constexpr size_t SHORTEST = 45;
+    std::vector<std::wstring> aTexts;
+    std::wstring rest = text;
+    while (rest.size() > LONGEST)
+    {
+        // where a sentence ends, or a comma, or at least between two words
+        size_t end = std::wstring::npos;
+        for (const wchar_t* pEnds : {L".!?", L",;:", L""})
+        {
+            for (size_t i = LONGEST; i >= SHORTEST && end == std::wstring::npos; i--)
+            {
+                if (rest[i] == L' ' && (*pEnds == 0 || wcschr(pEnds, rest[i - 1])))
+                {
+                    end = i;
+                }
+            }
+            if (end != std::wstring::npos)
+            {
+                break;
+            }
+        }
+        if (end == std::wstring::npos)
+        {
+            end = LONGEST;
+        }
+        aTexts.push_back(rest.substr(0, end));
+        rest.erase(0, rest.find_first_not_of(L' ', end));
+    }
+    if (!rest.empty() || aTexts.empty())
+    {
+        aTexts.push_back(rest);
+    }
+    return aTexts;
+}
 
 static int nHandle = 0;
 static int nSpeaker = 0;  // the handle of whoever is speaking
@@ -96,25 +151,48 @@ float CErrandVoices::GetLength(eVoice voice)
         return pClip->GetLength();
     }
     // as long as it takes to read it
-    return 1.3f + wcslen(aVoices[voice].text) / 17.0f;
+    return 1.3f + GetText(voice).size() / 17.0f;
+}
+
+static void ShowParts()
+{
+    const uint32_t now = GetTickCount();
+    while (nPart < aParts.size() && static_cast<int32_t>(now - aParts[nPart].beginsAt) >= 0)
+    {
+        const uint32_t end = nPart + 1 < aParts.size() ? aParts[nPart + 1].beginsAt : nEndsAt + 300;
+        const std::wstring& text = aParts[nPart].text;
+        nPart++;
+        if (bShown && static_cast<int32_t>(end - now) > 0)
+        {
+            SceneTools::ShowSubtitle(text, (end - now) / 1000.0f);
+        }
+    }
 }
 
 void CErrandVoices::Say(eVoice voice, CPed* pWho)
 {
     Stop();
     const float length = GetLength(voice);
+    const uint32_t now = GetTickCount();
     bEverywhere = pWho == nullptr;
     nSpeaker = pWho ? CPools::GetPedRef(pWho) : 0;
-    nEndsAt = std::max<uint32_t>(GetTickCount() + static_cast<uint32_t>(length * 1000.0f), 1);
+    nEndsAt = std::max<uint32_t>(now + static_cast<uint32_t>(length * 1000.0f), 1);
     if (const ClipPtr pClip = CChaosFiles::GetClip(GetFile(voice)))
     {
         nHandle = CSound::PlayClip(pClip, bEverywhere ? 1.0f : 0.0f);
     }
     const float distance = pWho ? (pWho->GetPosition() - TheCamera.GetPosition()).Magnitude() : 0.0f;
-    if (distance < 45.0f)
+    bShown = distance < 45.0f;
+
+    const std::wstring who = GetWho(voice);
+    const std::wstring text = GetText(voice);
+    size_t read = 0;
+    for (const std::wstring& part : Split(text))
     {
-        SceneTools::ShowSubtitle(GetText(voice), length + 0.3f);
+        aParts.push_back({who + part, now + static_cast<uint32_t>(length * 1000.0f * read / std::max<size_t>(text.size(), 1))});
+        read += part.size() + 1;
     }
+    ShowParts();
 }
 
 bool CErrandVoices::IsTalking()
@@ -131,6 +209,7 @@ void CErrandVoices::Process()
         Stop();
         return;
     }
+    ShowParts();
     CPed* pPed = nSpeaker != 0 ? CPools::GetPed(nSpeaker) : nullptr;
     if (!bEverywhere && pPed && pPed->m_matrix)
     {
@@ -144,4 +223,6 @@ void CErrandVoices::Stop()
     nHandle = 0;
     nEndsAt = 0;
     nSpeaker = 0;
+    aParts.clear();
+    nPart = 0;
 }

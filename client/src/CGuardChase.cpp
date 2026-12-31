@@ -15,7 +15,7 @@ static constexpr float FAR_AWAY = 210.0f;
 static constexpr uint32_t ORDER_MS = 2200;
 static constexpr uint32_t STUCK_MS = 7000;
 
-struct STeam
+struct SChaseTeam
 {
     int vehicle = 0;  // handles, 0 - they came on foot
     int aPeds[MAX_SEATS]{};
@@ -26,7 +26,7 @@ struct STeam
     bool isBlock = false;  // they were waiting on the road
 };
 
-static std::vector<STeam> aTeams;
+static std::vector<SChaseTeam> aTeams;
 static uint32_t nNextCarAt = 0;
 static int nWaitingOnFoot = 0;
 static uint32_t nNextOnFootAt = 0;
@@ -85,7 +85,7 @@ static bool AddOnFoot(const CVector& around, float from, float to)
         {
             return false;
         }
-        STeam team;
+        SChaseTeam team;
         team.createdAt = GetTickCount();
         team.isOut = true;
         team.aPeds[0] = CPools::GetPedRef(pPed);
@@ -155,7 +155,7 @@ static bool SendCar(CVehicle* pCar)
     }
     pVehicle->m_nPrimaryColor = 86;  // green, all of them
     pVehicle->m_nSecondaryColor = 1;
-    STeam team;
+    SChaseTeam team;
     team.vehicle = CPools::GetVehicleRef(pVehicle);
     team.createdAt = team.movedAt = GetTickCount();
     for (int seat = 0; seat < kind.seats; seat++)
@@ -231,7 +231,7 @@ static void CloseRoad(int index, int players)
         const CVector ground = SceneTools::FindFloor(spot);
         if (CPed* pPed = CreateFanatic(CVector(ground.x, ground.y, ground.z + 1.0f), i % 2 == 0 ? WEAPON_SHOTGUN : WEAPON_MICRO_UZI))
         {
-            STeam team;
+            SChaseTeam team;
             team.createdAt = GetTickCount();
             team.isOut = team.isBlock = true;
             team.aPeds[0] = CPools::GetPedRef(pPed);
@@ -243,7 +243,7 @@ static void CloseRoad(int index, int players)
 
 // What each one does
 
-static void Order(STeam& team, int seat, CPed* pPed, CVehicle* pCar)
+static void Order(SChaseTeam& team, int seat, CPed* pPed, CVehicle* pCar)
 {
     if (GetTickCount() - team.aOrderedAt[seat] < ORDER_MS)
     {
@@ -276,7 +276,7 @@ static void Order(STeam& team, int seat, CPed* pPed, CVehicle* pCar)
     }
 }
 
-static void SendAway(STeam& team)
+static void SendAway(SChaseTeam& team)
 {
     for (int handle : team.aPeds)
     {
@@ -295,7 +295,7 @@ static void SendAway(STeam& team)
 }
 
 // false - there is nobody left, or they are too far away
-static bool ProcessTeam(STeam& team, CPlayerPed* pPlayer, CVehicle* pCar)
+static bool ProcessTeam(SChaseTeam& team, CPlayerPed* pPlayer, CVehicle* pCar)
 {
     const uint32_t now = GetTickCount();
     const CVector centre = pCar ? pCar->GetPosition() : pPlayer->GetPosition();
@@ -421,7 +421,7 @@ void CGuardChase::Process(CPlayerPed* pPlayer, CVehicle* pCar, bool hasLeft)
     const int rank = GetRank(position, count);
     const int wanted = std::min(2 + (count - 1), 5);  // of all of them
     const int mine = rank < 0 ? 0 : wanted / count + (rank < wanted % count ? 1 : 0);
-    const int have = static_cast<int>(std::count_if(aTeams.begin(), aTeams.end(), [](const STeam& team) { return team.vehicle != 0 && !team.isOut; }));
+    const int have = static_cast<int>(std::count_if(aTeams.begin(), aTeams.end(), [](const SChaseTeam& team) { return team.vehicle != 0 && !team.isOut; }));
     // not in front of the gate
     const bool isAlmostThere = GetDistance(position, CGuardScenes::HOME) < 160.0f;
     if (have < mine && !isAlmostThere && pCar->m_vecMoveSpeed.Magnitude() > 0.15f && static_cast<int32_t>(now - nNextCarAt) >= 0)
@@ -432,7 +432,7 @@ void CGuardChase::Process(CPlayerPed* pPlayer, CVehicle* pCar, bool hasLeft)
 
 void CGuardChase::End()
 {
-    for (STeam& team : aTeams)
+    for (SChaseTeam& team : aTeams)
     {
         SendAway(team);
     }

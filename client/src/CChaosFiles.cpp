@@ -27,8 +27,8 @@ static constexpr const wchar_t* aNames[FILE_COUNT] = {
     L"vagabundo-9", L"vagabundo-10", L"vagabundo-11", L"vagabundo-12", L"vagabundo-13", L"vecino", L"cura-1", L"cura-2", L"hippie-1",
     L"hippie-2", L"reportero-1", L"reportero-2", L"reportero-3", L"reportero-4", L"guardia", L"soja-1", L"soja-2", L"noticia-1",
     L"noticia-2", L"noticia-3", L"noticia-4", L"presi-1", L"presi-2", L"presi-3", L"presi-4", L"presi-5", L"presi-6", L"presi-7", L"presi-8",
-    L"presi-9", L"presi-10", L"presi-11", L"presi-12", L"presi-13", L"custodio-1", L"custodio-2", L"custodio-3", L"custodio-4", L"custodio-5",
-    L"custodio-6", L"custodio-7", L"custodio-8", L"custodio-9", L"secta-1", L"secta-2", L"secta-3", L"secta-4", L"noticia-5", L"noticia-6",
+    L"presi-9", L"presi-10", L"presi-11", L"presi-12", L"presi-13", L"presi-14", L"custodio-1", L"custodio-2", L"custodio-3", L"custodio-4", L"custodio-5",
+    L"custodio-6", L"custodio-7", L"custodio-8", L"custodio-9", L"secta-1", L"secta-2", L"secta-3", L"secta-4", L"noticia-5",
     L"maldito-fondo", L"maldito-campana", L"maldito-susurro1", L"maldito-susurro2", L"muerto-1", L"muerto-2", L"muerto-3", L"muerto-4",
     L"muerto-cae", L"pala-1", L"pala-2", L"fritura",
     L"arania", L"arania-paso1", L"arania-paso2", L"arania-paso3", L"arania-paso4", L"arania-paso5", L"arania-paso6", L"arania-acecha", L"arania-amenaza",
@@ -172,6 +172,17 @@ static ClipPtr LoadClip(const std::wstring& path, size_t maxSeconds = MAX_CLIP_S
     return pClip;
 }
 
+// not in the middle of a letter, the ones with an accent take two bytes
+static std::string Cut(const std::string& text, size_t longest)
+{
+    size_t size = std::min(text.size(), longest);
+    while (size > 0 && size < text.size() && (static_cast<unsigned char>(text[size]) & 0xC0) == 0x80)
+    {
+        size--;
+    }
+    return text.substr(0, size);
+}
+
 // each line: when it begins, when it ends, and the text. Or @ with the name of something that the game says, and the text
 static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path, std::map<std::string, std::wstring>& aWords)
 {
@@ -196,7 +207,7 @@ static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path, std::map<s
             const size_t begin = space == std::string::npos ? space : line.find_first_not_of(" \t", space);
             if (begin != std::string::npos && aWords.size() < 20)
             {
-                aWords[line.substr(1, space - 1)] = CUnicode::ConvertUtf8ToUtf16(line.substr(begin, 200));
+                aWords[line.substr(1, space - 1)] = CUnicode::ConvertUtf8ToUtf16(Cut(line.substr(begin), 600));
             }
             continue;
         }
@@ -211,7 +222,7 @@ static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path, std::map<s
         }
         std::string words = pEnd;
         words.erase(0, words.find_first_not_of(" \t"));
-        subtitle.text = CUnicode::ConvertUtf8ToUtf16(words.substr(0, 200));
+        subtitle.text = CUnicode::ConvertUtf8ToUtf16(Cut(words, 200));
         if (!subtitle.text.empty())
         {
             aSubtitles.push_back(subtitle);

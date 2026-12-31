@@ -1,6 +1,7 @@
 ﻿#include "CBakery.h"
 #include "CErrand.h"
 #include "CMapSkin.h"
+#include "CBlackScreen.h"
 #include "CBeastFight.h"
 #include "CGuard.h"
 #include "CMountain.h"
@@ -127,6 +128,7 @@ public:
             CBakery::Process();
             CScenery::Process();
             CSoundWatch::Process();
+            CBlackScreen::Process();
             CNetworkAnimQueue::Process();
             CEntryExitTransitionSync::Process();
             CDiscordRPCMgr::Update();

@@ -207,7 +207,7 @@ static void KeepStove(bool isNeeded, const CVector& viewer)
 
 // The scenes. Everybody who is there sees them at the same time
 
-enum eScene
+enum eErrandScene
 {
     SCENE_NONE,
     SCENE_OFFER,
@@ -215,7 +215,7 @@ enum eScene
     SCENE_LAST,
 };
 
-static eScene nScene = SCENE_NONE;
+static eErrandScene nScene = SCENE_NONE;
 static uint32_t nSceneAt = 0;  // server time
 static int nStep = -1;
 static CPed* apRising[3]{};
@@ -271,7 +271,7 @@ static void DestroyRising()
     }
 }
 
-static void BeginScene(eScene scene)
+static void BeginScene(eErrandScene scene)
 {
     nScene = scene;
     nSceneAt = state.startedAt;
@@ -867,13 +867,13 @@ static void ProcessFlames(CPlayerPed* pPlayer)
 
 // What is left of them, well done. Each player has got his own ones
 
-struct SMeal
+struct SErrandMeal
 {
     CVector place;
     uint32_t bornAt = 0;
 };
 
-static std::vector<SMeal> aMeals;
+static std::vector<SErrandMeal> aMeals;
 static std::map<int, CVector> aDead;  // handle -> where he was
 
 static void ProcessDead(CPlayerPed* pPlayer)
@@ -934,7 +934,7 @@ static void ProcessDead(CPlayerPed* pPlayer)
 
     for (size_t i = 0; i < aMeals.size();)
     {
-        const SMeal& meal = aMeals[i];
+        const SErrandMeal& meal = aMeals[i];
         const float distance = GetDistance(pPlayer->GetPosition(), meal.place);
         const bool isEaten = distance < 1.5f && !IsInVehicle(pPlayer) && pPlayer->m_fHealth < pPlayer->m_fMaxHealth - 1.0f;
         if (isEaten)

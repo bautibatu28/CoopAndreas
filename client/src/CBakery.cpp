@@ -127,7 +127,7 @@ static int FindSellerSkin()
 
 // What he sells
 
-struct SMeal
+struct SBakeryMeal
 {
     const char* label;
     int price;
@@ -135,7 +135,7 @@ struct SMeal
     int fat;
 };
 
-static const SMeal aMeals[] = {
+static const SBakeryMeal aMeals[] = {
     {"PANLOW", 2, 20, 10}, {"PANMED", 5, 40, 20}, {"PANHIG", 10, 70, 35}, {"PANHEAL", 10, 40, 0}};  // like in shopping.dat
 static constexpr int MEAL_COUNT = static_cast<int>(std::size(aMeals));
 static constexpr int MAX_MEALS = 11;  // a day, he throws up with the next one
@@ -312,7 +312,7 @@ static void Vomit(CPlayerPed* pPlayer)
 
 static void Buy(CPlayerPed* pPlayer)
 {
-    const SMeal& meal = aMeals[nMeal];
+    const SBakeryMeal& meal = aMeals[nMeal];
     if (nEaten >= MAX_MEALS)
     {
         PlaySound(SOUND_NO);

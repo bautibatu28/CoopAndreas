@@ -41,7 +41,7 @@ static const SWeaponForSale aHeavy[] = {
     {L"Paraca\u00EDdas", WEAPON_PARACHUTE, 1, 300},
 };
 
-enum eProtection
+enum eShopProtection
 {
     PROTECTION_ARMOUR,
     PROTECTION_HEALTH,

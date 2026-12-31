@@ -1126,7 +1126,7 @@ static void BeginTrip(SChaosRun& run)
 
 // The games
 
-enum eOrder
+enum eExtraOrder
 {
     ORDER_JUMP,
     ORDER_DUCK,
@@ -1368,11 +1368,11 @@ static void DrawCredits()
     CBigFont::End();
 }
 
-struct SCell
+struct SExtraCell
 {
     int x;
     int y;
-    bool operator==(const SCell& other) const { return x == other.x && y == other.y; }
+    bool operator==(const SExtraCell& other) const { return x == other.x && y == other.y; }
 };
 
 static constexpr int SNAKE_WIDTH = 22;
@@ -1380,14 +1380,14 @@ static constexpr int SNAKE_HEIGHT = 14;
 static constexpr size_t SNAKE_START = 4;
 static constexpr int APPLE_MONEY = 200;
 
-static std::deque<SCell> aSnake;  // the head is the first one
-static SCell snakeDirection{1, 0};
-static SCell snakeTurn{1, 0};  // for the next step
-static SCell apple{0, 0};
+static std::deque<SExtraCell> aSnake;  // the head is the first one
+static SExtraCell snakeDirection{1, 0};
+static SExtraCell snakeTurn{1, 0};  // for the next step
+static SExtraCell apple{0, 0};
 static int nApples = 0;
 static bool bSnake = false;
 
-static bool IsSnakeAt(const SCell& cell)
+static bool IsSnakeAt(const SExtraCell& cell)
 { return std::find(aSnake.begin(), aSnake.end(), cell) != aSnake.end(); }
 
 static void PlaceApple()
@@ -1446,7 +1446,7 @@ static void ProcessSnake(SChaosRun& run)
         return;
     }
     snakeDirection = snakeTurn;
-    SCell head{aSnake.front().x + snakeDirection.x, aSnake.front().y + snakeDirection.y};
+    SExtraCell head{aSnake.front().x + snakeDirection.x, aSnake.front().y + snakeDirection.y};
     if (head.x < 0 || head.x >= SNAKE_WIDTH || head.y < 0 || head.y >= SNAKE_HEIGHT || IsSnakeAt(head))
     {
         CSound::Play(SOUND_WRONG, 0.7f);
