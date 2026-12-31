@@ -14,6 +14,12 @@ PACKET_HANDLER(ePacketType::PLAYER_SKIN, Packets::Emotes::PlayerSkin* pPlayerSki
     GetPacketFactory().SendToAll(*pPlayerSkin, pNetworkPlayer);
 }
 
+PACKET_HANDLER(ePacketType::PLAYER_WEAPONS, Packets::Emotes::PlayerWeapons* pPlayerWeapons, CNetworkPlayer* pNetworkPlayer)
+{
+    pPlayerWeapons->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pPlayerWeapons, pNetworkPlayer);
+}
+
 // everyone gets it, only the target pays attention
 PACKET_HANDLER(ePacketType::PLAYER_INTERACTION, Packets::Emotes::PlayerInteraction* pPlayerInteraction,
     CNetworkPlayer* pNetworkPlayer)

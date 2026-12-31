@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../CWeaponIcons.h"
 
 #define PROPORION_X(value) (value * RsGlobal.maximumWidth / 1920)
 #define PROPORION_Y(value) (value * RsGlobal.maximumHeight / 1080)
@@ -43,7 +44,11 @@ void DrawWeaponIcon(CPed* ped, float x, float y, float scale, unsigned char alph
 	auto modelId = CUtil::GetWeaponModelById(ped->m_aWeapons[ped->m_nActiveWeaponSlot].m_eWeaponType);
 
 	if (modelId <= 0) {
+		RwTexture* pBefore = CHud::Sprites[0].m_pTexture;
+		if (RwTexture* pFist = CWeaponIcons::GetFist())
+			CHud::Sprites[0].m_pTexture = pFist;
 		CHud::Sprites[0].Draw({ x, y, width + x, height + y }, CRGBA(255, 255, 255, alpha));
+		CHud::Sprites[0].m_pTexture = pBefore;
 		return;
 	}
 
@@ -52,7 +57,11 @@ void DrawWeaponIcon(CPed* ped, float x, float y, float scale, unsigned char alph
 	if (!txd)
 		return;
 
-	auto texture = RwTexDictionaryFindHashNamedTexture(txd->m_pRwDictionary, CKeyGen::AppendStringToKey(mi->m_nKey, "ICON"));
+	auto texture = CWeaponIcons::Get(ped->m_aWeapons[ped->m_nActiveWeaponSlot].m_eWeaponType);
+	if (!texture)
+		texture = RwTexDictionaryFindHashNamedTexture(txd->m_pRwDictionary, CKeyGen::AppendStringToKey(mi->m_nKey, "ICON"));
+	else
+		RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, RWRSTATE(rwFILTERLINEARMIPLINEAR));
 	if (!texture)
 		return;
 

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CRadarSync.h"
+#include "CModLog.h"
 #include <CEntryExitManager.h>
 #include <CPickups.h>
 #include <CObject.h>
@@ -377,6 +378,38 @@ void CRadarSync::ClearLocalBlip(int nBlipHandle)
     if (nIndex != -1 && ms_abLocal[nIndex])
     {
         ClearTrace(nIndex);
+    }
+}
+
+void CRadarSync::RemoveLostWaypoints(bool bAll)
+{
+    int& nMark = FrontEndMenuManager.m_nTargetBlipIndex;
+    const int nKnown = bAll || nMark == 0 ? -1 : CRadar::GetActualBlipArrayIndex(nMark);
+    int nCount = 0;
+    for (int i = 0; i < MAX_RADAR_TRACES; i++)
+    {
+        const tRadarTrace& trace = CRadar::ms_RadarTrace[i];
+        // no mission uses this picture
+        if (i != nKnown && trace.m_bInUse && trace.m_nRadarSprite == RADAR_SPRITE_WAYPOINT && CanModifyTrace(i))
+        {
+            ClearTrace(i);
+            nCount++;
+        }
+    }
+    if (nCount == 0)
+    {
+        return;
+    }
+    CModLog::Write("El mapa: %d marcas viejas borradas", nCount);
+    if (bAll)
+    {
+        nMark = 0;
+        Packets::Players::PlayerPlaceWaypoint packet{};
+        packet.place = false;
+        if (CNetwork::m_bAuthenticated)
+        {
+            GetPacketFactory().Send(packet);
+        }
     }
 }
 

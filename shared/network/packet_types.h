@@ -115,6 +115,7 @@ enum class ePacketType : uint16_t
     STORY_ACT,
     GUARD_STATE,
     GUARD_EVENT,
+    PLAYER_WEAPONS,
     PACKET_ID_MAX
 };
 
@@ -146,7 +147,7 @@ extern inline const char* ePacketType_ToString(ePacketType packetType)
         "TEAM_AREA", "CHAOS_CHALLENGE", "CHAOS_PONG", "CHAOS_HUNT", "PLAYER_ACCOUNT", "CHAOS_PRANK",
         "CHAOS_GAME", "CHAOS_ACTOR", "STORY_STATE", "STORY_EVENT", "ERRAND_STATE",
         "ERRAND_GRANT", "ERRAND_EVENT", "CHAOS_SPIDER", "HALF_ROCKET", "STORY_ACT",
-        "GUARD_STATE", "GUARD_EVENT"};
+        "GUARD_STATE", "GUARD_EVENT", "PLAYER_WEAPONS"};
     
     return array[(int)packetType];
 }

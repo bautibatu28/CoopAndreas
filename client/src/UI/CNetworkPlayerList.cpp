@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CNetworkPlayerList.h"
 #include "CHudColours.h"
+#include "../CWeaponIcons.h"
 
 void CNetworkPlayerList::DrawBox(float fX, float fY)
 {
@@ -148,7 +149,13 @@ void CNetworkPlayerList::DrawWeaponIcon(CPlayerPed* pPlayerPed, float fX, float 
 
     if (nModelId <= 0)
     {
+        RwTexture* pBefore = CHud::Sprites[0].m_pTexture;
+        if (RwTexture* pFist = CWeaponIcons::GetFist())
+        {
+            CHud::Sprites[0].m_pTexture = pFist;
+        }
         CHud::Sprites[0].Draw({fOffsetX, fOffsetY, fWidth + fOffsetX, fHeight + fOffsetY}, CRGBA(255, 255, 255, 255));
+        CHud::Sprites[0].m_pTexture = pBefore;
         return;
     }
 
@@ -159,8 +166,15 @@ void CNetworkPlayerList::DrawWeaponIcon(CPlayerPed* pPlayerPed, float fX, float 
         return;
     }
 
-    RwTexture* texture =
-        RwTexDictionaryFindHashNamedTexture(txd->m_pRwDictionary, CKeyGen::AppendStringToKey(mi->m_nKey, "ICON"));
+    RwTexture* texture = CWeaponIcons::Get(pPlayerPed->GetWeapon().m_eWeaponType);
+    if (texture)
+    {
+        RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, RWRSTATE(rwFILTERLINEARMIPLINEAR));
+    }
+    else
+    {
+        texture = RwTexDictionaryFindHashNamedTexture(txd->m_pRwDictionary, CKeyGen::AppendStringToKey(mi->m_nKey, "ICON"));
+    }
     if (texture == nullptr)
     {
         return;

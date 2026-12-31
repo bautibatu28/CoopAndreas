@@ -23,6 +23,8 @@ public:
     static int SetLocalCoordBlip(eBlipType type, CVector vecPosn, unsigned int nColour, eBlipDisplay display);
     static int SetLocalEntityBlip(eBlipType type, int nEntityHandle, unsigned int nColour, eBlipDisplay display);
     static void ClearLocalBlip(int nBlipHandle);
+    // the mark that he puts on the map by himself. The saved games keep it, so an old one appears when they are loaded
+    static void RemoveLostWaypoints(bool bAll);
 
     static void SetBlipVisibleTo(int nBlipHandle, CPed* pPed);
     static bool IsTraceVisible(int nIndex);

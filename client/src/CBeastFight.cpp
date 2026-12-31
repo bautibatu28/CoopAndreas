@@ -56,6 +56,69 @@ float CBeastFight::GetFury()
     return aFury[GetPhase()];
 }
 
+float CBeastFight::GetStrength()
+{
+    static constexpr float aStrength[] = {1.0f, 1.12f, 1.25f};
+    return aStrength[GetPhase()];
+}
+
+// Whoever has fallen has time to get up and to move before he can be hurt again
+
+static uint32_t nDownAt = 0;  // GetTickCount
+static uint32_t nUpAt = 0;
+
+static bool IsOnTheFloor(CPlayerPed* pPlayer)
+{
+    if (!pPlayer || !pPlayer->m_pIntelligence)
+    {
+        return false;
+    }
+    CTaskManager& tasks = pPlayer->m_pIntelligence->m_TaskMgr;
+    for (eTaskType task : {TASK_COMPLEX_FALL_AND_GET_UP, TASK_SIMPLE_FALL, TASK_COMPLEX_GET_UP_AND_STAND_STILL, TASK_SIMPLE_GET_UP})
+    {
+        if (tasks.FindActiveTaskByType(task))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ProcessFloor(CPlayerPed* pPlayer)
+{
+    if (nDownAt != 0 && IsOnTheFloor(pPlayer))
+    {
+        nUpAt = GetTickCount();
+    }
+}
+
+bool CBeastFight::IsSafe()
+{
+    static constexpr uint32_t FALL_MS = 1500;
+    static constexpr uint32_t STANDING_MS = 2200;
+    static constexpr uint32_t LONGEST_MS = 9000;
+    const uint32_t now = GetTickCount();
+    return nDownAt != 0 && now - nDownAt < LONGEST_MS && (now - nDownAt < FALL_MS || now - nUpAt < STANDING_MS);
+}
+
+void CBeastFight::KnockDown(CPlayerPed* pPlayer, float part, const CVector& push)
+{
+    static constexpr int ON_THE_FLOOR_MS = 300;
+    if (IsSafe())
+    {
+        return;
+    }
+    nDownAt = nUpAt = std::max<uint32_t>(GetTickCount(), 1);
+    ProtectFromFall(2500);
+    const int handle = CPools::GetPedRef(pPlayer);
+    Command<Commands::DAMAGE_CHAR>(handle, static_cast<int>(std::max(pPlayer->m_fMaxHealth * part, 8.0f)), true);
+    if (pPlayer->m_fHealth > 0.0f)
+    {
+        Command<Commands::TASK_FALL_AND_GET_UP>(handle, false, ON_THE_FLOOR_MS);
+        pPlayer->m_vecMoveSpeed += push;
+    }
+}
+
 static int32_t GetAge(uint32_t at)
 { return at == 0 ? -1000000 : static_cast<int32_t>(g_serverTime - at); }
 
@@ -171,14 +234,7 @@ static void HurtMe(CPlayerPed* pPlayer, const CVector& from, float part, float p
     {
         return;  // whoever drives is pushed
     }
-    ProtectFromFall(2500);
-    const int handle = CPools::GetPedRef(pPlayer);
-    Command<Commands::DAMAGE_CHAR>(handle, static_cast<int>(std::max(pPlayer->m_fMaxHealth * part, 12.0f)), true);
-    if (pPlayer->m_fHealth > 0.0f)
-    {
-        Command<Commands::TASK_FALL_AND_GET_UP>(handle, false, 1300);
-        pPlayer->m_vecMoveSpeed += CVector(way.x, way.y, push * 0.5f);
-    }
+    CBeastFight::KnockDown(pPlayer, part, CVector(way.x, way.y, push * 0.5f));
 }
 
 static void Shake(const CVector& where, float strength)
@@ -208,7 +264,7 @@ static void Break(const SStone& stone, const CVector& where, CPlayerPed* pPlayer
     const float distance = GetDistance(pPlayer->GetPosition(), where);
     if (!stone.hasHitMe && distance < SPLASH)
     {
-        HurtMe(pPlayer, where, 0.22f * (1.0f - 0.5f * distance / SPLASH) * CBeastFight::GetFury(), 0.16f);
+        HurtMe(pPlayer, where, 0.12f * (1.0f - 0.5f * distance / SPLASH) * CBeastFight::GetStrength(), 0.16f);
     }
 }
 
@@ -230,7 +286,7 @@ static bool Fly(SStone& stone, CPlayerPed* pPlayer)
         if (!stone.hasHitMe && StoneThrow::GetDistanceToWay(begin, end, me) < reach)
         {
             stone.hasHitMe = true;
-            HurtMe(pPlayer, begin, 0.38f * CBeastFight::GetFury(), 0.30f);
+            HurtMe(pPlayer, begin, 0.22f * CBeastFight::GetStrength(), 0.30f);
             PlayThere(SOUND_IMPACT, me, 100.0f, 1.0f);
             if (pVehicle)
             {
@@ -364,7 +420,7 @@ static void ProcessSupplies(CPlayerPed* pPlayer, bool isFighting)
     static constexpr int MODEL_HEART = 1240;
     static constexpr int MODEL_ARMOUR = 1242;
     static constexpr int TYPE_ONCE = 3;
-    static constexpr uint32_t BACK_MS = 90000;
+    static constexpr uint32_t BACK_MS = 60000;
     const uint32_t now = GetTickCount();
     if (!isFighting || GetDistance(pPlayer->GetPosition(), place) > 260.0f)
     {
@@ -413,7 +469,7 @@ static void Apply(const Act& act, CPed* pBeast, CPlayerPed* pPlayer)
         if (nHelpedAt == 0 || GetTickCount() - nHelpedAt > 10 * 60 * 1000)
         {
             nHelpedAt = std::max<uint32_t>(GetTickCount(), 1);
-            MissionHud::Help(L"Si le dispar\u00E1s de lejos o desde arriba te tira piedras. Mirale las manos y mov\u00E9te. En la zona hay chalecos y vida.");
+            MissionHud::Help(L"Si le dispar\u00E1s de lejos o desde arriba te tira piedras. Mirale las manos y mov\u00E9te. Despu\u00E9s de tirar a alguien se aleja: ah\u00ED dale. En la zona hay chalecos y vida.");
         }
     }
     nHeardAt = std::max<uint32_t>(GetTickCount(), 1);
@@ -456,7 +512,7 @@ static void Apply(const Act& act, CPed* pBeast, CPlayerPed* pPlayer)
             const bool isOnTheGround = IsInVehicle(pPlayer) || pPlayer->m_nPedFlags.bIsStanding;
             if (distance < STOMP_RADIUS && isOnTheGround)
             {
-                HurtMe(pPlayer, act.from, 0.28f * (1.0f - 0.55f * distance / STOMP_RADIUS) * CBeastFight::GetFury(), 0.24f);
+                HurtMe(pPlayer, act.from, 0.17f * (1.0f - 0.55f * distance / STOMP_RADIUS) * CBeastFight::GetStrength(), 0.24f);
             }
             break;
         }
@@ -481,6 +537,7 @@ enum eDoing
     DOING_THROW,
     DOING_JUMP,
     DOING_CHARGE,
+    DOING_REST,
 };
 
 static eDoing nDoing = DOING_NOTHING;
@@ -495,6 +552,8 @@ static int nTarget = 0;  // handle
 static int nLeftToThrow = 0;
 static bool bWasInAir = false;
 static bool bIsRunning = false;
+static uint32_t nStruckAt = 0;  // when somebody has been within his reach
+static uint32_t nRestMs = 0;
 static CVector chargeWay;
 static std::map<const CEntity*, uint32_t> aShooters;  // when each one has hurt him. The pointers are only compared
 
@@ -610,6 +669,72 @@ static void End(int handle)
     }
 }
 
+// He goes some steps away and roars, so whoever is on the ground isn't hit again and again. It is the moment to shoot him
+static void Rest(CPed* pBeast, int handle)
+{
+    static constexpr uint32_t aRest[] = {4600, 4000, 3400};
+    static constexpr float AWAY = 7.0f;
+    const uint32_t now = GetTickCount();
+    const CVector position = pBeast->GetPosition();
+    Command<Commands::CLEAR_CHAR_TASKS>(handle);
+    if (CPlayerPed* pNear = FindNearestPlayer(position, 12.0f))
+    {
+        CVector way = position - pNear->GetPosition();
+        way.z = 0.0f;
+        const float length = way.Magnitude();
+        way = length > 0.3f ? way * (1.0f / length) : CVector(0.0f, 1.0f, 0.0f);
+        // straight behind him, or a little to one of the sides if there is a wall or a hole
+        for (float angle : {0.0f, 0.7f, -0.7f, 1.4f, -1.4f})
+        {
+            const CVector there(position.x + (way.x * std::cos(angle) - way.y * std::sin(angle)) * AWAY,
+                position.y + (way.x * std::sin(angle) + way.y * std::cos(angle)) * AWAY, position.z);
+            bool isFound = false;
+            const float ground = CWorld::FindGroundZFor3DCoord(there.x, there.y, there.z + 3.0f, &isFound, nullptr);
+            const CVector end(there.x, there.y, ground + 1.0f);
+            if (isFound && std::fabs(end.z - position.z) < 2.5f &&
+                CWorld::GetIsLineOfSightClear(position, end, true, false, false, true, false, false, false))
+            {
+                Command<Commands::TASK_GO_STRAIGHT_TO_COORD>(handle, end.x, end.y, end.z, 6, 2500);
+                break;
+            }
+        }
+    }
+    nRestMs = aRest[GetPhase()];
+    // nothing comes flying as soon as he has finished
+    nNextStoneAt = std::max(nNextStoneAt, now + nRestMs + 1500);
+    nNextStompAt = std::max(nNextStompAt, now + nRestMs + 2500);
+    nNextChargeAt = std::max(nNextChargeAt, now + nRestMs + 4000);
+    Begin(DOING_REST);
+}
+
+// The same thing that each one looks at by himself to know whether he has been hit: see CMountain
+static bool HasStruck(CPed* pBeast)
+{
+    const uint32_t now = GetTickCount();
+    const CVector position = pBeast->GetPosition();
+    const CVector ahead(-std::sin(pBeast->m_fCurrentRotation), std::cos(pBeast->m_fCurrentRotation), 0.0f);
+    for (const auto& player : GetPlayers())
+    {
+        CVector way = player.second->GetPosition() - position;
+        const float distance = way.Magnitude();
+        if (distance < 2.1f && std::fabs(way.z) < 2.0f && way.x * ahead.x + way.y * ahead.y > 0.2f * distance && !IsInVehicle(player.second))
+        {
+            nStruckAt = nStruckAt == 0 ? std::max<uint32_t>(now, 1) : nStruckAt;
+        }
+    }
+    return nStruckAt != 0 && now - nStruckAt > 180;
+}
+
+static bool IsAlone()  // only one player is fighting
+{
+    int count = 0;
+    for (const auto& player : GetPlayers())
+    {
+        count += GetDistance(player.second->GetPosition(), place) < SIGHT ? 1 : 0;
+    }
+    return count < 2;
+}
+
 static bool BeginLift(CPed* pBeast, int handle, CPlayerPed* pTarget)
 {
     CVector speed;
@@ -647,6 +772,8 @@ static void ChooseWhatToDo(CPed* pBeast, int handle)
     const uint32_t now = GetTickCount();
     const int phase = GetPhase();
     const CVector position = pBeast->GetPosition();
+    // when there is nobody else to look after him
+    const float calm = IsAlone() ? 1.4f : 1.0f;
     if (static_cast<int32_t>(now - nNextStompAt) >= 0)
     {
         int around = 0;
@@ -657,7 +784,7 @@ static void ChooseWhatToDo(CPed* pBeast, int handle)
         }
         if (around > (phase == 0 ? 1 : 0))
         {
-            nNextStompAt = now + aStompPause[phase];
+            nNextStompAt = now + static_cast<uint32_t>(aStompPause[phase] * calm);
             Command<Commands::CLEAR_CHAR_TASKS>(handle);
             Command<Commands::TASK_JUMP>(handle, true);
             bWasInAir = false;
@@ -672,7 +799,7 @@ static void ChooseWhatToDo(CPed* pBeast, int handle)
         if (pTarget && way.Magnitude() > 9.0f && std::fabs(way.z) < 3.5f &&
             CWorld::GetIsLineOfSightClear(position, pTarget->GetPosition(), true, false, false, false, false, false, false))
         {
-            nNextChargeAt = now + aChargePause[phase];
+            nNextChargeAt = now + static_cast<uint32_t>(aChargePause[phase] * calm);
             nTarget = CPools::GetPedRef(pTarget);
             chargeWay = way * (1.0f / way.Magnitude());
             Command<Commands::CLEAR_CHAR_TASKS>(handle);
@@ -689,7 +816,7 @@ static void ChooseWhatToDo(CPed* pBeast, int handle)
         nNextStoneAt = now + 600;
         if (pTarget && BeginLift(pBeast, handle, pTarget))
         {
-            nNextStoneAt = now + LIFT_MS + aStonePause[phase];
+            nNextStoneAt = now + LIFT_MS + static_cast<uint32_t>(aStonePause[phase] * calm);
             nLeftToThrow = phase == 2 && rand() % 2 == 0 ? 2 : 1;
         }
     }
@@ -774,7 +901,7 @@ bool CBeastFight::Order(CPed* pBeast, int handle)
             else if (isStanding && bWasInAir && time > 350)
             {
                 TellAct(ACT_STOMP, pBeast, g_serverTime, CVector(position.x, position.y, position.z - 0.95f), CVector(0.0f, 0.0f, 0.0f));
-                End(handle);
+                Rest(pBeast, handle);
             }
             else if (time > 3000)
             {
@@ -804,14 +931,43 @@ bool CBeastFight::Order(CPed* pBeast, int handle)
                 const CVector there = position + chargeWay * 40.0f;
                 Command<Commands::TASK_GO_STRAIGHT_TO_COORD>(handle, there.x, there.y, there.z, 7, 3000);
             }
+            const bool hasStruck = HasStruck(pBeast);
             if (time > CHARGE_WAIT_MS + CHARGE_MS)
             {
-                End(handle);
+                nStruckAt = 0;
+                if (hasStruck)
+                {
+                    Rest(pBeast, handle);
+                }
+                else
+                {
+                    End(handle);
+                }
             }
             return true;
         }
+        case DOING_REST:
+            if (time > 1700)
+            {
+                if (CPlayerPed* pNear = FindNearestPlayer(position, SIGHT))
+                {
+                    FaceTo(pBeast, pNear->GetPosition());
+                }
+            }
+            if (time > nRestMs)
+            {
+                nStruckAt = 0;
+                End(handle);
+            }
+            return true;
         default:
             break;
+    }
+    if (HasStruck(pBeast))
+    {
+        nStruckAt = 0;
+        Rest(pBeast, handle);
+        return true;
     }
     ChooseWhatToDo(pBeast, handle);
     return nDoing != DOING_NOTHING;
@@ -819,9 +975,23 @@ bool CBeastFight::Order(CPed* pBeast, int handle)
 
 // Everybody
 
+// There is no police on the mountain while they fight with him, not even the one which was already after them
+static void KeepPoliceAway(CPlayerPed* pPlayer)
+{
+    const CWanted* pWanted = pPlayer->IsAlive() ? FindPlayerWanted(0) : nullptr;
+    if (pWanted && pWanted->m_nWantedLevel != 0)
+    {
+        pPlayer->CheatWantedLevel(0);
+    }
+}
+
 void CBeastFight::Process(CPlayerPed* pPlayer, CPed* pBeast)
 {
     const uint32_t now = GetTickCount();
+    if (HasBegun() && GetDistance(pPlayer->GetPosition(), place) < SIGHT)
+    {
+        KeepPoliceAway(pPlayer);
+    }
     static uint32_t nLastAt = 0;
     const float step = std::clamp((now - nLastAt) / 1000.0f, 0.0f, 0.1f);
     nLastAt = now;
@@ -837,6 +1007,7 @@ void CBeastFight::Process(CPlayerPed* pPlayer, CPed* pBeast)
             Command<Commands::REQUEST_ANIMATION>(file);
         }
     }
+    ProcessFloor(pPlayer);
     ShowInHands(pBeast);
     for (size_t i = 0; i < aStones.size();)
     {
@@ -868,6 +1039,7 @@ void CBeastFight::Forget()
     aPieces.clear();
     aShooters.clear();
     nHeardAt = nChargeAt = nLiftAt = 0;
+    nDownAt = nUpAt = nStruckAt = 0;
     fHealth = 1.0f;
     nDoing = DOING_NOTHING;
 }

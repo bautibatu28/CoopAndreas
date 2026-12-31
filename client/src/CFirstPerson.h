@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 // First person view, it is switched with P. The camera of the game keeps working as usual, only the position is moved
 // to the eyes of the player just before the frame is rendered. On foot it works while walking and aiming. In vehicles it looks
 // from the seat: the head goes with the vehicle, the mouse and the keys to look to the sides turn it
@@ -18,12 +20,16 @@ public:
     static void SetForced(bool isForced);
     // on foot, instead of the ones of his head. `roll` - radians. Null - the usual ones
     static void SetEyes(const CVector* pEyes, float roll = 0.0f);
+    static bool IsActive() { return ms_bActive; }
+    static bool HandleChatMessage(const std::wstring& text);  // /fov 90
 
     static void MoveCamera(CCamera* pCamera);
     static bool GetAimSource(CCamera* pCamera, CVector& source);
 
 private:
     static void SetEnabled(bool isEnabled);
+    static void Widen(const CCam& cam);
+    static float ReadFov();
     static bool IsUsable(CCamera* pCamera);
     static bool IsUsableInVehicle(CPlayerPed* pPed, eCamMode mode);
     static CVector FindEyes(CPlayerPed* pPed, const CVector& front);
@@ -43,6 +49,7 @@ private:
     static inline bool ms_bOwnEyes = false;
     static inline CVector ms_vecOwnEyes{};
     static inline float ms_fOwnRoll = 0.0f;
+    static inline float ms_fFov = 0.0f;  // degrees, 0 - it hasn't been read yet
     static inline bool ms_bTurning = false;
     static inline bool ms_bWasInVehicle = false;
     static inline int ms_nSavedCarZoom = -1;

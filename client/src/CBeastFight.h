@@ -17,7 +17,10 @@ public:
     static void HandlePacket(const Packets::Story::StoryAct& packet);
     static void Process(CPlayerPed* pPlayer, CPed* pBeast);  // null - there isn't any
     static bool HasBegun();
-    static float GetFury();     // 1 - like at the beginning
+    static float GetFury();
+    static float GetStrength();             // of his blows
+    static bool IsSafe();                   // this player is on the ground, or he has just got up
+    static void KnockDown(CPlayerPed* pPlayer, float part, const CVector& push);  // `part` - of all his health     // 1 - like at the beginning
     static bool IsCharging();
     static void Reset();
     static void Forget();  // the game has thrown everything away by itself

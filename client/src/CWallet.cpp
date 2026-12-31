@@ -2,6 +2,7 @@
 #include "CWallet.h"
 #include "CBakery.h"
 #include "CBlackScreen.h"
+#include "CRadarSync.h"
 #include "CLocalPeds.h"
 #include "CErrand.h"
 #include "CGuard.h"
@@ -36,6 +37,7 @@ static void __cdecl InitialiseWhenRestarting_Hook()
     reinterpret_cast<void(__cdecl*)()>(InitialiseWhenRestarting_ptr)();
     bRestarting = false;
     bHasRestarted = true;
+    CRadarSync::RemoveLostWaypoints(true);
 }
 
 void CWallet::Init()

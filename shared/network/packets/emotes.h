@@ -74,6 +74,31 @@ private:
     }
 };
 
+// What each one carries, one for each slot. The others see it hanging from him
+class PlayerWeapons : public Packet
+{
+    DEFINE_PACKET_TYPE(PlayerWeapons, ePacketType::PLAYER_WEAPONS, ePacketChannel::EVENT);
+
+public:
+    static constexpr int SLOTS = 13;
+    static constexpr int MAX_WEAPON = 46;
+
+    SenderPlayerId senderPlayerid{};
+    int32_t weapons[SLOTS]{};  // 0 - nothing
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        for (int32_t& weapon : weapons)
+        {
+            serialize_int(stream, weapon, 0, MAX_WEAPON);
+        }
+        return true;
+    }
+};
+
 // Something that two players do together. One of them asks, the other one accepts or refuses. The one who accepts
 // decides where and when it happens, then both play their own part as a usual emote
 class PlayerInteraction : public Packet

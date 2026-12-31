@@ -2,6 +2,10 @@
 #include "CErrand.h"
 #include "CMapSkin.h"
 #include "CBlackScreen.h"
+#include "CRadarSync.h"
+#include "CWeaponIcons.h"
+#include "CGunHandling.h"
+#include "CBodyGuns.h"
 #include "CBeastFight.h"
 #include "CGuard.h"
 #include "CMountain.h"
@@ -129,6 +133,15 @@ public:
             CScenery::Process();
             CSoundWatch::Process();
             CBlackScreen::Process();
+            CWeaponIcons::Process();
+            CGunHandling::Process();
+            CBodyGuns::Process();
+            static uint32_t nMapSeenAt = 0;
+            if (GetTickCount() - nMapSeenAt > 2000 && !FrontEndMenuManager.m_bMenuActive)
+            {
+                nMapSeenAt = GetTickCount();
+                CRadarSync::RemoveLostWaypoints(false);
+            }
             CNetworkAnimQueue::Process();
             CEntryExitTransitionSync::Process();
             CDiscordRPCMgr::Update();

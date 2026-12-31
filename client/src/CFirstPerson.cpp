@@ -2,6 +2,7 @@
 #include "CFirstPerson.h"
 #include "CChaosEffects.h"
 #include "CEmoteSync.h"
+#include "CModLog.h"
 #include <CScene.h>
 
 static constexpr unsigned int BONE_ID_HEAD = 5;
@@ -344,9 +345,68 @@ void CFirstPerson::MoveCamera(CCamera* pCamera)
     }
     ms_bActive = true;
 
+    Widen(cam);
     pCamera->m_mCameraMatrix.pos = ms_vecEyes;
     RwCameraSetNearClipPlane(
         Scene.m_pRwCamera, pPed->m_nPedFlags.bInVehicle ? NEAR_CLIP_IN_VEHICLE : NEAR_CLIP_ON_FOOT);
+}
+
+// How much is seen. The one of the game is for a camera which is behind him, from the eyes everything looks too near
+
+static constexpr float USUAL_FOV = 70.0f;
+static constexpr float DEFAULT_FOV = 88.0f;
+static constexpr float FORCED_FOV = 100.0f;  // the other game had 90, and there was no body to look at
+static constexpr float MIN_FOV = 60.0f;
+static constexpr float MAX_FOV = 120.0f;
+static constexpr const char* FOV_FILE = "CoopAndreas_fov.txt";
+
+float CFirstPerson::ReadFov()
+{
+    std::ifstream file(CModLog::GetGameDir() + FOV_FILE);
+    float fov = 0.0f;
+    return file >> fov && fov >= MIN_FOV && fov <= MAX_FOV ? fov : DEFAULT_FOV;
+}
+
+void CFirstPerson::Widen(const CCam& cam)
+{
+    if (ms_fFov == 0.0f)
+    {
+        ms_fFov = ReadFov();
+    }
+    // when he aims with a scope it still has to look nearer
+    const bool isKnown = cam.m_fFOV > 5.0f && cam.m_fFOV < 150.0f;
+    const float zoom = isKnown ? cam.m_fFOV / USUAL_FOV : 1.0f;
+    const float fov = std::clamp((ms_bForced ? std::max(ms_fFov, FORCED_FOV) : ms_fFov) * zoom, 10.0f, MAX_FOV);
+
+    // the fix for the wide screens has already made it wider than what the camera asks for, so this one has to be too
+    static constexpr float HALF = static_cast<float>(M_PI) / 360.0f;
+    static float wide = 1.0f;
+    static float written = 0.0f;
+    if (isKnown && CDraw::ms_fFOV != written)
+    {
+        wide = std::clamp(tanf(CDraw::ms_fFOV * HALF) / tanf(cam.m_fFOV * HALF), 1.0f, 1.8f);
+    }
+    written = std::min(atanf(tanf(fov * HALF) * wide) / HALF, 135.0f);
+    CDraw::ms_fFOV = written;
+}
+
+bool CFirstPerson::HandleChatMessage(const std::wstring& text)
+{
+    if (text.compare(0, 4, L"/fov") != 0 || (text.size() > 4 && text[4] != L' '))
+    {
+        return false;
+    }
+    const float fov = text.size() > 5 ? static_cast<float>(_wtof(text.c_str() + 5)) : 0.0f;
+    if (fov < MIN_FOV || fov > MAX_FOV)
+    {
+        CChat::AddMessage("{63c7e8}[Camara] {ffffff}/fov 90: lo que se ve en primera persona, de %d a %d. Ahora: %d", static_cast<int>(MIN_FOV),
+            static_cast<int>(MAX_FOV), static_cast<int>(ms_fFov > 0.0f ? ms_fFov : ReadFov()));
+        return true;
+    }
+    ms_fFov = fov;
+    std::ofstream(CModLog::GetGameDir() + FOV_FILE, std::ios::trunc) << fov << '\n';
+    CChat::AddMessage("{63c7e8}[Camara] {ffffff}Primera persona en %d", static_cast<int>(fov));
+    return true;
 }
 
 bool CFirstPerson::GetAimSource(CCamera* pCamera, CVector& source)

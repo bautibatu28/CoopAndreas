@@ -373,15 +373,22 @@ static CPed* GetOwnBeast()
 
 float CMountain::LimitDamage(const CPed* pPed, float amount, const CEntity* pDamager)
 {
-    static constexpr float SHORTEST_FIGHT = 200.0f;  // s, from the full health to nothing, for one player
+    static constexpr float SHORTEST_FIGHT = 200.0f;  // s, from the full health to nothing
+    static constexpr float SHORTEST_ALONE = 140.0f;  // for one player
     static constexpr float FOR_EACH = 0.1f;          // the more they are the sooner it ends, but not as much as they think
     static constexpr float AT_ONCE = 0.03f;          // of the full health
+    if (pPed && pDamager && pPed == GetPlayer() && pDamager == CChaosActors::Find(ChaosShared::ACTOR_BEAST))
+    {
+        // the blows of the game, besides the ones of here
+        return CBeastFight::IsSafe() ? 0.0f : amount * 0.5f;
+    }
     if (nBeast == 0 || !pPed || pPed != GetOwnBeast())
     {
         return amount;
     }
     const uint32_t now = GetTickCount();
-    const float shortest = SHORTEST_FIGHT / (1.0f + FOR_EACH * (std::max<int>(static_cast<int>(GetPlayers().size()), 1) - 1));
+    const int players = std::max<int>(static_cast<int>(GetPlayers().size()), 1);
+    const float shortest = players == 1 ? SHORTEST_ALONE : SHORTEST_FIGHT / (1.0f + FOR_EACH * (players - 1));
     fAllowed = std::min(fAllowed + pPed->m_fMaxHealth * (now - nAllowedAt) / 1000.0f / shortest, pPed->m_fMaxHealth * AT_ONCE);
     nAllowedAt = now;
     amount = CBeastFight::ChangeDamage(pPed, amount, pDamager);
@@ -606,7 +613,7 @@ static void ProcessBeast(CPlayerPed* pPlayer)
     CVehicle* pVehicle = IsInVehicle(pPlayer) ? GetDrivenVehicle(pPlayer) : nullptr;
     const float fury = CBeastFight::GetFury();
     const bool isCharging = CBeastFight::IsCharging();
-    if (now - nHitAt < (isCharging ? 1200 : static_cast<uint32_t>(2600.0f / fury)) || std::abs(way.z) > 2.0f || !isInFront || distance > (pVehicle ? 4.0f : 2.1f) || (IsInVehicle(pPlayer) && !pVehicle))
+    if (now - nHitAt < (isCharging ? 1200 : static_cast<uint32_t>(2600.0f / fury)) || std::abs(way.z) > 2.0f || !isInFront || distance > (pVehicle ? 4.0f : 2.1f) || (IsInVehicle(pPlayer) && !pVehicle) || (!pVehicle && CBeastFight::IsSafe()))
     {
         return;
     }
@@ -621,14 +628,7 @@ static void ProcessBeast(CPlayerPed* pPlayer)
         pVehicle->m_fHealth = std::max(pVehicle->m_fHealth - 130.0f, 260.0f);
         return;
     }
-    ProtectFromFall(2500);
-    const int handle = CPools::GetPedRef(pPlayer);
-    Command<Commands::DAMAGE_CHAR>(handle, static_cast<int>(std::max(pPlayer->m_fMaxHealth * (isCharging ? 0.34f : 0.24f) * fury, 20.0f)), true);
-    if (pPlayer->m_fHealth > 0.0f)
-    {
-        Command<Commands::TASK_FALL_AND_GET_UP>(handle, false, 1200);
-        pPlayer->m_vecMoveSpeed += push;
-    }
+    CBeastFight::KnockDown(pPlayer, (isCharging ? 0.2f : 0.15f) * CBeastFight::GetStrength(), push);
 }
 
 // The house of the cook

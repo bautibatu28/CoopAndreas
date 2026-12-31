@@ -6,6 +6,7 @@
 #include "CSound.h"
 #include "UI/CShapes.h"
 #include <CCoronas.h>
+#include "CSkyLook.h"
 #include <CTimeCycle.h>
 
 using namespace ChaosTools;
@@ -155,6 +156,7 @@ static void ChangeColours()
 static void CTimeCycle__Update_Hook()
 {
     plugin::CallDyn(CTimeCycle__Update_ptr);
+    CSkyLook::ChangeColours();
     ChangeColours();
     CCurse::ChangeColours();
 }

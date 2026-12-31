@@ -2,6 +2,8 @@
 #include "CRainbowHud.h"
 #include "UI/CShapes.h"
 #include <CHudColours.h>
+#include "CWeaponIcons.h"
+#include "CBodyGuns.h"
 
 using Shapes::FromHue;
 
@@ -197,7 +199,13 @@ static void __fastcall WeaponIcon_Draw_Hook(CSprite2d* This, SKIP_EDX, const CRe
         const SShapeColor rainbow = GetWeaponColour();
         changed = CRGBA(static_cast<uint8_t>(rainbow.red), static_cast<uint8_t>(rainbow.green), static_cast<uint8_t>(rainbow.blue), color.a);
     }
+    RwTexture* pBefore = This->m_pTexture;
+    if (RwTexture* pFist = CWeaponIcons::GetFist())
+    {
+        This->m_pTexture = pFist;
+    }
     reinterpret_cast<void(__thiscall*)(CSprite2d*, const CRect&, const CRGBA&)>(FistSprite_Draw_ptr)(This, rect, changed);
+    This->m_pTexture = pBefore;
 }
 
 void CRainbowHud::SetAlways(bool isAlways)
@@ -258,4 +266,6 @@ void CRainbowHud::Init()
     FistSprite_Draw_ptr = injector::GetBranchDestination(0x58D988).as_int();
     patch::RedirectCall(0x58D8FD, WeaponIcon_RenderOneXLUSprite_Hook);
     patch::RedirectCall(0x58D988, WeaponIcon_Draw_Hook);
+    CWeaponIcons::Init();
+    CBodyGuns::Init();
 }

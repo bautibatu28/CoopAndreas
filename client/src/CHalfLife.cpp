@@ -417,9 +417,24 @@ static void TakeLauncher(CPlayerPed* pPed)
     Command<Commands::SET_CURRENT_CHAR_WEAPON>(handle, nHandBefore);
 }
 
+// Only the hands which are drawn are seen, like in the other game. His body has got another launcher
+static bool bHidden = false;
+
+static void HideBody(bool isHidden)
+{
+    CPlayerPed* pPed = GetPlayer();
+    if (isHidden == bHidden || !pPed)
+    {
+        return;
+    }
+    bHidden = isHidden;
+    pPed->m_bIsVisible = !isHidden;
+}
+
 static void Stop()
 {
     bMoving = false;
+    HideBody(false);
     CFirstPerson::SetEyes(nullptr);
 }
 
@@ -491,6 +506,7 @@ static void ProcessHalf(SChaosRun&)
 
     const CVector eyes = ToGame(move.GetEyes());
     CFirstPerson::SetEyes(&eyes, move.GetRoll());
+    HideBody(CFirstPerson::IsActive());
     fKick = std::max(fKick - step * 3.2f, 0.0f);
     fShownSpeed += (move.GetFlatSpeed() - fShownSpeed) * std::min(step * 14.0f, 1.0f);
     fBest = std::max(fBest, move.GetFlatSpeed());
