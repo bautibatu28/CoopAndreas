@@ -3,6 +3,7 @@
 #include "CBakery.h"
 #include "CLocalPeds.h"
 #include "CErrand.h"
+#include "CGuard.h"
 #include "CMountain.h"
 #include "CScenery.h"
 #include "CModLog.h"
@@ -27,6 +28,7 @@ static void __cdecl InitialiseWhenRestarting_Hook()
     CBakery::Reset();
     CMountain::HandleRestart();
     CErrand::HandleRestart();
+    CGuard::HandleRestart();
 
     bRestarting = true;
     reinterpret_cast<void(__cdecl*)()>(InitialiseWhenRestarting_ptr)();

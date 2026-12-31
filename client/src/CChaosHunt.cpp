@@ -92,12 +92,12 @@ static std::wstring GetMoneyText(int money)
 bool CChaosHunt::AreEnemies(int effect, int other)
 {
     static constexpr int aSpoiling[] = {
-        35, 36, 38, 48, 49, 73, 88, 89, 114, 118, 130, 132, 133, 148, 149, 150, 158, 159, 170, 171, 172, 173, 174, 175,
+        35, 36, 38, 48, 49, 73, 88, 89, 114, 118, 130, 132, 133, 148, 149, 150, 158, 159, 170, 171, 172, 173, 174, 175, 176, 177,
         CChaosEffects::EFFECT_THREE_AT_ONCE};
     // the saucer takes everybody to another place, nothing else can move them then or hold their hands
     if (effect == CChaosAbduction::EFFECT || other == CChaosAbduction::EFFECT)
     {
-        static constexpr int aBusy[] = {24, 28, 29, 88, 89, 107, 108, 116, 132, 133, 148, 149, 150, 158, 159, 171, 172, 173, 174};
+        static constexpr int aBusy[] = {24, 28, 29, 88, 89, 107, 108, 116, 132, 133, 148, 149, 150, 158, 159, 171, 172, 173, 174, 176, 177};
         const SChaosEffect* pBusy = CChaosEffects::Find(effect == CChaosAbduction::EFFECT ? other : effect);
         return pBusy && (pBusy->group == CHAOS_GROUP_PLACE || pBusy->group == CHAOS_GROUP_SKIN || pBusy->id == EFFECT ||
                             std::find(std::begin(aBusy), std::end(aBusy), pBusy->id) != std::end(aBusy));

@@ -136,6 +136,9 @@ void CCustomSkins::Find()
     // the ones of the errand
     AddFolder(GetFolder(L"caos"), L"vagabundo.dff", 1);
     AddFolder(GetFolder(L"caos"), L"muerto*.dff", 4);
+    // and of the president
+    AddFolder(GetFolder(L"caos"), L"presidente.dff", 1);
+    AddFolder(GetFolder(L"caos"), L"secta*.dff", 4);
     nHidden = static_cast<int>(aCustomSkins.size() - visible);
 
     int model = LAST_MODEL;
@@ -162,6 +165,22 @@ void CCustomSkins::Find()
 
 int CCustomSkins::GetCount()
 { return static_cast<int>(aCustomSkins.size()) - nHidden; }
+
+int CCustomSkins::FindSuit(int index)
+{
+    if (index < 0)
+    {
+        return -1;
+    }
+    for (int i = 0; i < GetCount(); i++)
+    {
+        if (_wcsicmp(GetName(i).c_str(), (GetName(index) + L" traje").c_str()) == 0)
+        {
+            return i;
+        }
+    }
+    return index;
+}
 
 int CCustomSkins::GetAlien(int variant)
 { return nAliens > 0 ? GetCount() + variant % nAliens : -1; }

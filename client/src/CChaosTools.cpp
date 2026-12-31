@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "CChaosTools.h"
+#include "CTeamUtil.h"
 #include "CChaosShield.h"
 #include "CChaosSync.h"
+#include "CModLog.h"
 #include "CUnicode.h"
 #include "network/packets/chaos.h"
 
@@ -140,10 +142,12 @@ CPlayerPed* ChaosTools::FindNearestPlayer(const CVector& position, float maxDist
 // Nobody would survive most of the effects otherwise. It is kept until the player is on the ground again
 
 static uint32_t nFallProofUntil = 0;
+static bool bBlastProof = false;
+static uint32_t nBlastProofUntil = 0;
 static bool bFallProof = false;
 static bool bInvincible = false;
 static bool bProofsChanged = false;
-static uint32_t aSavedProofs[5];
+static bool aSavedProofs[5];
 
 void ChaosTools::SetInvincible(bool isInvincible)
 { bInvincible = isInvincible; }
@@ -156,6 +160,21 @@ void ChaosTools::ProtectFromFall(uint32_t durationMs)
         nFallProofUntil = until;
     }
     bFallProof = true;
+}
+
+void ChaosTools::ProtectFromBlasts(uint32_t durationMs)
+{
+    nBlastProofUntil = GetTickCount() + durationMs;
+    bBlastProof = true;
+    ProcessProofs();
+}
+
+// CPlayerInfo::MakePlayerSafe sets them too, as long as the player can't move, and puts them back to 0 when he can. If those were
+// taken for his own ones, he would be invincible for ever after a scene
+static bool AreProofsOfTheGame()
+{
+    static constexpr int MADE_SAFE = 0x20;
+    return (CPad::GetPad(0)->DisablePlayerControls & MADE_SAFE) != 0 || TeamUtil::IsProtected();
 }
 
 void ChaosTools::ProcessProofs()
@@ -177,22 +196,29 @@ void ChaosTools::ProcessProofs()
         }
     }
 
-    bool isNeeded = bFallProof || bInvincible;
+    if (bBlastProof && static_cast<int32_t>(GetTickCount() - nBlastProofUntil) > 0)
+    {
+        bBlastProof = false;
+    }
+
+    const bool isNeeded = bFallProof || bInvincible || bBlastProof;
+    const bool isSafe = AreProofsOfTheGame();
     if (isNeeded && !bProofsChanged)
     {
-        aSavedProofs[0] = flags.bCollisionProof;
-        aSavedProofs[1] = flags.bBulletProof;
-        aSavedProofs[2] = flags.bFireProof;
-        aSavedProofs[3] = flags.bMeleeProof;
-        aSavedProofs[4] = flags.bExplosionProof;
+        aSavedProofs[0] = !isSafe && flags.bCollisionProof;
+        aSavedProofs[1] = !isSafe && flags.bBulletProof;
+        aSavedProofs[2] = !isSafe && flags.bFireProof;
+        aSavedProofs[3] = !isSafe && flags.bMeleeProof;
+        aSavedProofs[4] = !isSafe && flags.bExplosionProof;
     }
     if (isNeeded || bProofsChanged)
     {
-        flags.bCollisionProof = isNeeded ? 1 : aSavedProofs[0];
-        flags.bBulletProof = bInvincible ? 1 : aSavedProofs[1];
-        flags.bFireProof = bInvincible ? 1 : aSavedProofs[2];
-        flags.bMeleeProof = bInvincible ? 1 : aSavedProofs[3];
-        flags.bExplosionProof = bInvincible ? 1 : aSavedProofs[4];
+        const bool isWhole = bInvincible || isSafe;
+        flags.bCollisionProof = isNeeded || isSafe || aSavedProofs[0] ? 1 : 0;
+        flags.bBulletProof = isWhole || aSavedProofs[1] ? 1 : 0;
+        flags.bFireProof = isWhole || bBlastProof || aSavedProofs[2] ? 1 : 0;
+        flags.bMeleeProof = isWhole || aSavedProofs[3] ? 1 : 0;
+        flags.bExplosionProof = isWhole || bBlastProof || aSavedProofs[4] ? 1 : 0;
     }
     bProofsChanged = isNeeded;
 }
@@ -354,6 +380,31 @@ bool ChaosTools::GiveWeapon(CPed* pPed, int weapon, int ammo)
     Command<Commands::GIVE_WEAPON_TO_CHAR>(handle, weapon, ammo);
     Command<Commands::SET_CURRENT_CHAR_WEAPON>(handle, weapon);
     return true;
+}
+
+void ChaosTools::MakeFearless(CPed* pPed)
+{
+    // the game loads it for its missions, but these ones aren't part of any of them. It is forgotten when a game is loaded
+    static constexpr int EMPTY = 0;  // m_empty.ped
+    static constexpr char THING_DECISION_MAKER = 7;
+    static constexpr int PLACES = 15;  // the rest are for the missions
+    static int nMaker = -1;
+    if (!pPed || !pPed->m_pIntelligence)
+    {
+        return;
+    }
+    // CTheScripts::GetActualScriptThingIndex
+    if (nMaker == -1 || plugin::CallAndReturn<int, 0x4839A0, int, char>(nMaker, THING_DECISION_MAKER) == -1)
+    {
+        const bool* pUsed = reinterpret_cast<const bool*>(0xC0B01C);  // CDecisionMakerTypes::m_bIsActive
+        nMaker = -1;
+        if (std::find(pUsed, pUsed + PLACES, false) != pUsed + PLACES)
+        {
+            Command<Commands::LOAD_CHAR_DECISION_MAKER>(EMPTY, &nMaker);
+        }
+        CModLog::Write("Sin miedo: caracter %d", nMaker);
+    }
+    Command<Commands::SET_CHAR_DECISION_MAKER>(CPools::GetPedRef(pPed), nMaker);
 }
 
 bool ChaosTools::CanCreateVehicle()

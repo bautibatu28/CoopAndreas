@@ -122,9 +122,13 @@ void TeamUtil::SetArea(CPlayerPed* pPed, int area)
     }
 }
 
+static int reasons = 0;
+
+bool TeamUtil::IsProtected()
+{ return reasons != 0; }
+
 void TeamUtil::Protect(eProtection reason, bool isProtected)
 {
-    static int reasons = 0;
     int old = reasons;
     reasons = isProtected ? reasons | reason : reasons & ~reason;
     CPlayerPed* pPed = FindPlayerPed(0);

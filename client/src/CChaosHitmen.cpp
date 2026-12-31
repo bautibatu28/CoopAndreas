@@ -52,6 +52,7 @@ static CPed* CreateHitman(const CVector& place, int seat)
         return nullptr;
     }
     GiveWeapon(pPed, aWeapons[seat], 400);
+    MakeFearless(pPed);
     pPed->m_nWeaponAccuracy = static_cast<unsigned char>(18.0f + 6.0f * GetPower());  // there has to be a chance
     return pPed;
 }

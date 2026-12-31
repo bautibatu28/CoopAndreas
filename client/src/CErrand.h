@@ -14,6 +14,7 @@ public:
 
     static void DrawInWorld();
     static void Draw();
+    static void DrawOnMap();
     static bool IsBusy();  // nothing else has to happen now
     static bool WndProc(UINT message, WPARAM wParam, LPARAM lParam);
     static bool HandleChatMessage(const std::wstring& text);

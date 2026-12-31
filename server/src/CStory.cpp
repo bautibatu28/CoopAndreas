@@ -154,3 +154,11 @@ void CStory::Handle(const Packets::Story::StoryEvent& packet, CNetworkPlayer* pN
         break;
     }
 }
+
+void CStory::HandleAct(Packets::Story::StoryAct& packet, CNetworkPlayer* pNetworkPlayer)
+{
+    if (state.stage == STAGE_BEAST && state.hasOwner && state.owner == pNetworkPlayer->m_playerId)
+    {
+        GetPacketFactory().SendToAll(packet, pNetworkPlayer);
+    }
+}

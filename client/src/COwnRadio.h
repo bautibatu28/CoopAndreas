@@ -34,6 +34,7 @@ public:
     // for the audio thread, only when it is available
     static const SRadioProgram& GetProgram() { return ms_program; }
     static double GetPositionMs(uint32_t tick);
+    static uint64_t GetClockMs(uint32_t tick);  // the same for everybody, also without any radio
     static int GetStartLatency() { return ms_nStartLatency; }
     static void CorrectStartLatency(double errorMs);
 

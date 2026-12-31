@@ -43,7 +43,7 @@ enum eChaosFile
     FILE_COOK_LAST = FILE_COOK_FIRST + 7,
     FILE_TOLD_YOU,    // somebody who already knew it
     FILE_VOICE_FIRST,  // the lines of the errand, see CErrandVoices
-    FILE_VOICE_LAST = FILE_VOICE_FIRST + 28,
+    FILE_VOICE_LAST = FILE_VOICE_FIRST + 56,
     FILE_CURSE,       // what is under everything while it lasts
     FILE_CURSE_BELL,
     FILE_CURSE_WHISPER,
@@ -54,6 +54,24 @@ enum eChaosFile
     FILE_DIG_1,
     FILE_DIG_2,
     FILE_FRYING,
+    FILE_SPIDER,      // its skin
+    FILE_SPIDER_STEP_1,
+    FILE_SPIDER_STEP_LAST = FILE_SPIDER_STEP_1 + 5,
+    FILE_SPIDER_STALK,
+    FILE_SPIDER_THREAT,
+    FILE_SPIDER_LEAP,
+    FILE_SPIDER_BITE,
+    FILE_SPIDER_RUN,
+    FILE_SPIDER_DARK,  // under everything, while it is near
+    FILE_HALF_CONCRETE,  // four of each
+    FILE_HALF_METAL = FILE_HALF_CONCRETE + 4,
+    FILE_HALF_DIRT = FILE_HALF_METAL + 4,
+    FILE_HALF_TILE = FILE_HALF_DIRT + 4,
+    FILE_HALF_GRATE = FILE_HALF_TILE + 4,
+    FILE_HALF_WATER = FILE_HALF_GRATE + 4,
+    FILE_HALF_PAIN = FILE_HALF_WATER + 4,
+    FILE_HALF_FALL = FILE_HALF_PAIN + 4,
+    FILE_HALF_ROCKET,
     FILE_COUNT
 };
 
@@ -73,11 +91,14 @@ public:
     static bool IsReady();
 
     static ClipPtr GetClip(eChaosFile file);
+    // grito-<name of the skin>, what each player shouts when he jumps. Null - he hasn't recorded it
+    static ClipPtr GetShout(std::wstring name);
     static const std::vector<SSubtitle>& GetSubtitles(eChaosFile file);
     // what the game says about it, the lines like "@final Te llamo tu tia". Empty - there is no such line
     static std::wstring GetWords(eChaosFile file, const char* key);
     // square. `distance` - the smaller ones look better from far away
     static RwRaster* GetPicture(eChaosFile file, float distance);
+    static const std::vector<uint8_t>& GetData(eChaosFile file);  // of a .bin, as it is
 
     // Whatever there is in CoopAndreas\caos\lobotomia, in the order of the names
     static int GetFlashCount();

@@ -10,6 +10,7 @@ class CChaosActors
 public:
     // of this player
     static void Cast(CPed* pPed, int actor, int variant = 0);  // ChaosShared::eActor
+    static void Dress(CPed* pPed, int skin);  // CCustomSkins, only here
 
     static void HandlePacket(const Packets::Chaos::ChaosActor& packet);
     static void Process();

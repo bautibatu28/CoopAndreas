@@ -27,6 +27,18 @@ enum eEvent
     EVENT_COUNT
 };
 
+// what he does while they fight with him
+enum eAct
+{
+    ACT_HEALTH,  // nothing, only how much is left of him
+    ACT_LIFT,    // he takes a stone from the ground
+    ACT_STONE,   // and throws it: `from` and `speed`, m/s
+    ACT_STOMP,   // he has fallen on the ground with all his weight, at `from`
+    ACT_CHARGE,  // he runs against somebody
+    ACT_COUNT
+};
+
+static constexpr float MAX_STONE_SPEED = 200.0f;
 static constexpr int SPOT_COUNT = 3;
 static constexpr float MAX_COORDINATE = 20000.0f;
 static constexpr uint32_t COOK_AFTER_MS = 45000;  // he doesn't come out while the others are still there
@@ -93,6 +105,50 @@ private:
         serialize_float(stream, heading);
         return StoryShared::IsGoodCoordinate(place.x) && StoryShared::IsGoodCoordinate(place.y) &&
                StoryShared::IsGoodCoordinate(place.z) && std::isfinite(heading);
+    }
+};
+
+// the owner of the beast -> everyone else
+class StoryAct : public Packet
+{
+    DEFINE_PACKET_TYPE(StoryAct, ePacketType::STORY_ACT, ePacketChannel::EVENT);
+
+public:
+    int32_t act = StoryShared::ACT_HEALTH;
+    float health = 1.0f;  // 0..1
+    uint32_t at = 0;      // server time
+    CVector from{};
+    CVector speed{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_int(stream, act, 0, StoryShared::ACT_COUNT - 1);
+        serialize_float(stream, health);
+        serialize_uint32(stream, at);
+        if (!std::isfinite(health))
+        {
+            return false;
+        }
+        if (act == StoryShared::ACT_HEALTH)
+        {
+            return true;
+        }
+        serialize_float(stream, from.x);
+        serialize_float(stream, from.y);
+        serialize_float(stream, from.z);
+        serialize_float(stream, speed.x);
+        serialize_float(stream, speed.y);
+        serialize_float(stream, speed.z);
+        for (float value : {speed.x, speed.y, speed.z})
+        {
+            if (!std::isfinite(value) || std::fabs(value) > StoryShared::MAX_STONE_SPEED)
+            {
+                return false;
+            }
+        }
+        return StoryShared::IsGoodCoordinate(from.x) && StoryShared::IsGoodCoordinate(from.y) && StoryShared::IsGoodCoordinate(from.z);
     }
 };
 }  // namespace Packets::Story

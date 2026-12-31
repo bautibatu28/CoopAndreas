@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include "CAccounts.h"
 #include "CErrand.h"
+#include "CGuard.h"
 #include "CStory.h"
 #include "network/packet_handler.h"
 
@@ -96,7 +97,17 @@ PACKET_HANDLER(ePacketType::STORY_EVENT, Packets::Story::StoryEvent* pStoryEvent
     CStory::Handle(*pStoryEvent, pNetworkPlayer);
 }
 
+PACKET_HANDLER(ePacketType::STORY_ACT, Packets::Story::StoryAct* pStoryAct, CNetworkPlayer* pNetworkPlayer)
+{
+    CStory::HandleAct(*pStoryAct, pNetworkPlayer);
+}
+
 PACKET_HANDLER(ePacketType::ERRAND_EVENT, Packets::Errand::ErrandEvent* pErrandEvent, CNetworkPlayer* pNetworkPlayer)
 {
     CErrand::Handle(*pErrandEvent, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::GUARD_EVENT, Packets::Guard::GuardEvent* pGuardEvent, CNetworkPlayer* pNetworkPlayer)
+{
+    CGuard::Handle(*pGuardEvent, pNetworkPlayer);
 }

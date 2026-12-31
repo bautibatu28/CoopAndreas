@@ -14,9 +14,11 @@
 #include "CChaosPhone.h"
 #include "CChaosShield.h"
 #include "CChaosStrike.h"
+#include "CHalfLife.h"
 #include "CChaosTools.h"
 #include "CModLog.h"
 #include "CErrand.h"
+#include "CGuard.h"
 #include "CMountain.h"
 #include "CRainbowHud.h"
 #include "CScriptGuard.h"
@@ -73,7 +75,7 @@ static std::string GetPlainName(const SChaosEffect& effect)
 bool CChaosMode::IsPaused()
 {
     return CTheScripts::IsPlayerOnAMission() || CCutsceneMgr::ms_running || CCutsceneMgr::ms_cutsceneProcessing ||
-           CMountain::IsInScene() || CErrand::IsBusy() || !FindPlayerPed(0);
+           CMountain::IsInScene() || CErrand::IsBusy() || CGuard::IsBusy() || !FindPlayerPed(0);
 }
 
 // The effects of this player
@@ -201,6 +203,24 @@ void CChaosMode::StartPrivate(int effect, uint32_t durationMs)
     added.durationMs = durationMs;
     added.askedAt = GetTickCount();
     ms_aPrivate.push_back(added);
+}
+
+bool CChaosMode::StopPrivate(int effect)
+{
+    for (size_t i = 0; i < ms_aPrivate.size(); i++)
+    {
+        if (ms_aPrivate[i].run.id == effect)
+        {
+            SPrivate finished = ms_aPrivate[i];
+            ms_aPrivate.erase(ms_aPrivate.begin() + i);
+            if (finished.isRunning)
+            {
+                Run(finished.run, CChaosEffects::Find(effect)->pEnd, "al terminar");
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 void CChaosMode::FinishPrivate(int group)
@@ -955,6 +975,7 @@ void CChaosMode::Process()
     CRainbowHud::Process();
     CChaosActions::Process();
     CChaosStrike::Process();
+    CHalfLife::ProcessRockets();
     CChaosShield::Process();
     CChaosPhone::Process();
 

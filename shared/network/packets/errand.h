@@ -42,6 +42,7 @@ enum eEvent
     EVENT_STOLEN,     // one of his ones has taken the bag
     EVENT_RECOVERED,
     EVENT_RETURN,     // somebody has come back to be paid. `value`: how many players there are
+    EVENT_HAVE,       // he still has `value` of them, from time to time. Nobody is waited for if he has been lost on the way
     EVENT_COUNT
 };
 

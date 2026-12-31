@@ -3,6 +3,15 @@
 #include "CSoundMixer.h"
 #include "CSoundSynth.h"
 
+// Something long, which isn't in the memory. It adds itself to what is in the buffer
+class CSoundSource
+{
+public:
+    virtual ~CSoundSource() = default;
+    // from the thread of the sounds. false - it has ended
+    virtual bool Mix(int16_t* pStereo, int count, uint32_t untilHeardMs) = 0;
+};
+
 // The short sounds of the mod. They go to the sound card without the game, in a thread of their own, and follow its volume of the
 // effects
 class CSound
@@ -18,6 +27,8 @@ public:
     static void StopClip(int handle);
     // where it is, as it is heard. < 0 - it has ended, or there is no sound card
     static float GetClipTime(int handle);
+
+    static void PlaySource(const std::shared_ptr<CSoundSource>& pSource);
 
     static void Shutdown();
 

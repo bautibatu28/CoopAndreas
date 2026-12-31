@@ -348,6 +348,7 @@ static void SendThugs()
         pPed->Teleport(CVector(ground.x, ground.y, ground.z + 1.0f), false);
         pPed->UpdateRwMatrix();
         pPed->m_nWeaponAccuracy = 30;
+        MakeFearless(pPed);
         Command<Commands::TASK_KILL_CHAR_ON_FOOT>(CPools::GetPedRef(pPed), CPools::GetPedRef(pPlayer));
         count++;
     }

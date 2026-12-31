@@ -1,5 +1,6 @@
 #include "CAccounts.h"
 #include "CErrand.h"
+#include "CGuard.h"
 #include "CStory.h"
 #include "CNetworkPlayerManager.h"
 #include "CRTTBroadcastManager.h"
@@ -137,6 +138,7 @@ void CNetwork::HandlePlayerDisconnected(ENetEvent& event)
     CRadioStationManager::HandlePlayerDisconnected(pNetworkPlayer);
     CStory::HandlePlayerDisconnected(pNetworkPlayer);
     CErrand::HandlePlayerDisconnected(pNetworkPlayer);
+    CGuard::HandlePlayerDisconnected(pNetworkPlayer);
     CAccounts::Save();
     CNetworkPlayerManager::Remove(pNetworkPlayer);
 
@@ -355,6 +357,7 @@ void CNetwork::HandlePlayerConnected(ENetPeer* pENetPeer, Packets::System::Playe
     CAccounts::SendTo(pNewNetworkPlayer);
     CStory::SendTo(pNewNetworkPlayer);
     CErrand::SendTo(pNewNetworkPlayer);
+    CGuard::SendTo(pNewNetworkPlayer);
 
     CNetworkPlayerManager::AssignHostToFirstPlayer();
 }

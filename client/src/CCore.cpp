@@ -9,6 +9,7 @@
 #include <Debug/CImGui.h>
 #include <UI/CEmoteMenu.h>
 #include <CFirstPerson.h>
+#include <CHalfLife.h>
 #include <CFreezeWatch.h>
 #include <CModLog.h>
 #include <CSound.h>
@@ -16,6 +17,7 @@
 #include <CChaosHud.h>
 #include <CChaosMode.h>
 #include <CErrand.h>
+#include <CGuard.h>
 
 semver_t CCore::Version;
 
@@ -31,7 +33,7 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
     }
     if (CInteractionSync::WndProc(message, wParam, lParam) || CEmoteMenu::WndProc(message, wParam, lParam) ||
         CChaosMode::WndProc(message, wParam, lParam) || CFirstPerson::WndProc(message, wParam, lParam) ||
-        CErrand::WndProc(message, wParam, lParam))
+        CHalfLife::WndProc(message, wParam, lParam) || CErrand::WndProc(message, wParam, lParam) || CGuard::WndProc(message, wParam))
     {
         return 0;
     }

@@ -179,11 +179,11 @@ unsigned int COwnRadioDecoder::FillBuffer(void* pBuffer, unsigned int size)
 void COwnRadio::CorrectStartLatency(double errorMs)
 { ms_nStartLatency = std::clamp(ms_nStartLatency + static_cast<int>(errorMs), 0, MAX_START_LATENCY_MS); }
 
+uint64_t COwnRadio::GetClockMs(uint32_t tick)
+{ return static_cast<uint64_t>(tick + static_cast<uint32_t>(ms_nServerTimeOffset.load())) + ms_nBase; }
+
 double COwnRadio::GetPositionMs(uint32_t tick)
-{
-    uint64_t time = static_cast<uint64_t>(tick + static_cast<uint32_t>(ms_nServerTimeOffset.load())) + ms_nBase;
-    return static_cast<double>(time % ms_program.GetDurationMs());
-}
+{ return static_cast<double>(GetClockMs(tick) % ms_program.GetDurationMs()); }
 
 // The game
 

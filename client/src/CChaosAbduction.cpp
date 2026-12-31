@@ -5,6 +5,8 @@
 #include "CChaosCall.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
+#include "CMissionHud.h"
+#include <CHudColours.h>
 #include "CChaosMode.h"
 #include "CChaosTools.h"
 #include "CCustomSkins.h"
@@ -175,12 +177,11 @@ static void GoBack(bool hasEscaped, bool isExact)
     if (hasEscaped)
     {
         CWallet::Add(PRIZE);
-        CSound::Play(SOUND_COIN);
-        CChaosHud::Announce(L"\u00A1Escapaste! +" + CWallet::GetText(PRIZE));
+        MissionHud::Passed(PRIZE);
     }
     else if (!isExact)
     {
-        CChaosHud::Announce(L"Los aliens se aburrieron de vos");
+        MissionHud::Tell(L"Los ~r~aliens~w~ se aburrieron de vos.");
     }
 }
 
@@ -254,6 +255,7 @@ static void SpawnAlien(int index)
     {
         GiveWeapon(pPed, WEAPON_NIGHTSTICK, 1);
     }
+    MakeFearless(pPed);
     Command<Commands::TASK_STAND_STILL>(handle, 20000);
     CChaosActors::Cast(pPed, ACTOR_ALIEN, index % 4);
     aAliens.push_back(handle);
@@ -629,9 +631,16 @@ void CChaosAbduction::Draw()
         const int seconds = static_cast<int>((TIMEOUT_AT - std::min(current.elapsed, TIMEOUT_AT)) / 1000);
         CPlayerPed* pPed = GetPlayer();
         const int distance = pPed ? static_cast<int>(GetDistance(pPed->GetPosition(), LAB_END)) : 0;
-        CChaosHud::DrawMessage(L"{ffffff}\u00A1ESCAP\u00C1! Lleg\u00E1 al portal: {ffe28c}" + std::to_wstring(distance) + L" m {ffffff}- " + (seconds < 15 ? L"{ff5050}" : L"{9aff9a}") +
-                                   std::to_wstring(seconds) + L" s",
-            0.16f);
+        wchar_t clock[16];
+        swprintf(clock, std::size(clock), L"%d:%02d", seconds / 60, seconds % 60);
+        MissionHud::DrawValue(0, L"Tiempo", clock, seconds < 15 ? HUD_COLOUR_RED : HUD_COLOUR_BLUELIGHT);
+        MissionHud::DrawValue(1, L"Portal", std::to_wstring(distance) + L" m", HUD_COLOUR_WHITE);
+        static uint32_t nToldAt = 0;
+        if (nToldAt == 0 || GetTickCount() - nToldAt > 60000)
+        {
+            nToldAt = std::max<uint32_t>(GetTickCount(), 1);
+            MissionHud::Tell(L"Escap\u00E1: lleg\u00E1 al ~y~portal~w~ antes de que se termine el tiempo.", 8.0f);
+        }
     }
 }
 

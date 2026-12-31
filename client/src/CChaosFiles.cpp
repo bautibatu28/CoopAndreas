@@ -26,10 +26,20 @@ static constexpr const wchar_t* aNames[FILE_COUNT] = {
     L"vagabundo-1", L"vagabundo-2", L"vagabundo-3", L"vagabundo-4", L"vagabundo-5", L"vagabundo-6", L"vagabundo-7", L"vagabundo-8",
     L"vagabundo-9", L"vagabundo-10", L"vagabundo-11", L"vagabundo-12", L"vagabundo-13", L"vecino", L"cura-1", L"cura-2", L"hippie-1",
     L"hippie-2", L"reportero-1", L"reportero-2", L"reportero-3", L"reportero-4", L"guardia", L"soja-1", L"soja-2", L"noticia-1",
-    L"noticia-2", L"noticia-3", L"noticia-4",
+    L"noticia-2", L"noticia-3", L"noticia-4", L"presi-1", L"presi-2", L"presi-3", L"presi-4", L"presi-5", L"presi-6", L"presi-7", L"presi-8",
+    L"presi-9", L"presi-10", L"presi-11", L"presi-12", L"presi-13", L"custodio-1", L"custodio-2", L"custodio-3", L"custodio-4", L"custodio-5",
+    L"custodio-6", L"custodio-7", L"custodio-8", L"custodio-9", L"secta-1", L"secta-2", L"secta-3", L"secta-4", L"noticia-5", L"noticia-6",
     L"maldito-fondo", L"maldito-campana", L"maldito-susurro1", L"maldito-susurro2", L"muerto-1", L"muerto-2", L"muerto-3", L"muerto-4",
-    L"muerto-cae", L"pala-1", L"pala-2", L"fritura"};
+    L"muerto-cae", L"pala-1", L"pala-2", L"fritura",
+    L"arania", L"arania-paso1", L"arania-paso2", L"arania-paso3", L"arania-paso4", L"arania-paso5", L"arania-paso6", L"arania-acecha", L"arania-amenaza",
+    L"arania-salto", L"arania-muerde", L"arania-corre", L"arania-fondo",
+    L"hl-piso1", L"hl-piso2", L"hl-piso3", L"hl-piso4", L"hl-metal1", L"hl-metal2",
+    L"hl-metal3", L"hl-metal4", L"hl-tierra1", L"hl-tierra2", L"hl-tierra3", L"hl-tierra4",
+    L"hl-baldosa1", L"hl-baldosa2", L"hl-baldosa3", L"hl-baldosa4", L"hl-rejilla1", L"hl-rejilla2",
+    L"hl-rejilla3", L"hl-rejilla4", L"hl-agua1", L"hl-agua2", L"hl-agua3", L"hl-agua4",
+    L"hl-dolor1", L"hl-dolor2", L"hl-dolor3", L"hl-dolor4", L"hl-caida", L"hl-cohete"};
 static constexpr int PICTURE_SIZE = 512;
+static constexpr int BIG_PICTURE_SIZE = 1024;
 static constexpr int PICTURE_LEVELS = 4;
 static constexpr size_t MAX_CLIP_SECONDS = 180;
 static constexpr long MAX_PICTURE_FILE = 20 * 1024 * 1024;
@@ -40,6 +50,8 @@ struct SFile
     std::vector<SSubtitle> aSubtitles;
     std::map<std::string, std::wstring> aWords;
     std::vector<uint32_t> aPicture;  // BGRA
+    int pictureSize = PICTURE_SIZE;
+    std::vector<uint8_t> aData;
     RwRaster* apRasters[PICTURE_LEVELS]{};
 };
 
@@ -209,7 +221,7 @@ static std::vector<SSubtitle> LoadSubtitles(const std::wstring& path, std::map<s
 }
 
 // the middle of it, as a square
-static std::vector<uint32_t> LoadPicture(const std::wstring& path)
+static std::vector<uint32_t> LoadPicture(const std::wstring& path, int pictureSize)
 {
     std::vector<uint32_t> aPicture;
     const std::vector<uint8_t> aData = ReadWholeFile(path);
@@ -229,12 +241,12 @@ static std::vector<uint32_t> LoadPicture(const std::wstring& path)
     const int size = std::min(width, height);
     const int left = (width - size) / 2;
     const int top = (height - size) / 2;
-    const float step = static_cast<float>(size) / PICTURE_SIZE;
+    const float step = static_cast<float>(size) / pictureSize;
     const int samples = std::clamp(static_cast<int>(ceilf(step)), 1, 6);
-    aPicture.resize(PICTURE_SIZE * PICTURE_SIZE);
-    for (int y = 0; y < PICTURE_SIZE; y++)
+    aPicture.resize(pictureSize * pictureSize);
+    for (int y = 0; y < pictureSize; y++)
     {
-        for (int x = 0; x < PICTURE_SIZE; x++)
+        for (int x = 0; x < pictureSize; x++)
         {
             int aSum[3]{};
             for (int i = 0; i < samples * samples; i++)
@@ -248,7 +260,7 @@ static std::vector<uint32_t> LoadPicture(const std::wstring& path)
                 }
             }
             const int count = samples * samples;
-            aPicture[static_cast<size_t>(y) * PICTURE_SIZE + x] =
+            aPicture[static_cast<size_t>(y) * pictureSize + x] =
                 0xFF000000u | (aSum[0] / count) << 16 | (aSum[1] / count) << 8 | (aSum[2] / count);
         }
     }
@@ -340,6 +352,50 @@ void CChaosFiles::LoadFolder()
     }
 }
 
+static std::wstring MakeLower(std::wstring text)
+{
+    std::transform(text.begin(), text.end(), text.begin(), [](wchar_t letter) { return static_cast<wchar_t>(towlower(letter)); });
+    return text;
+}
+
+static std::map<std::wstring, ClipPtr> aShouts;
+
+static void LoadShouts(const std::wstring& folder)
+{
+    static constexpr size_t MAX_SHOUTS = 24;
+    static const std::wstring PREFIX = L"grito-";
+    WIN32_FIND_DATAW data{};
+    HANDLE hFind = FindFirstFileW((folder + PREFIX + L"*").c_str(), &data);
+    if (hFind == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+    do
+    {
+        const std::wstring name = MakeLower(data.cFileName);
+        const size_t point = name.rfind(L'.');
+        if (!HasExtension(name, {L".mp3", L".wav", L".ogg"}) || point <= PREFIX.size() || aShouts.size() >= MAX_SHOUTS)
+        {
+            continue;
+        }
+        if (ClipPtr pClip = LoadClip(folder + name, MAX_NOISE_SECONDS))
+        {
+            aShouts[name.substr(PREFIX.size(), point - PREFIX.size())] = pClip;
+        }
+    } while (FindNextFileW(hFind, &data));
+    FindClose(hFind);
+}
+
+ClipPtr CChaosFiles::GetShout(std::wstring name)
+{
+    if (!IsReady())
+    {
+        return nullptr;
+    }
+    const auto it = aShouts.find(MakeLower(std::move(name)));
+    return it != aShouts.end() ? it->second : nullptr;
+}
+
 void CChaosFiles::LoadAll()
 {
     const std::wstring folder = GetFolder();
@@ -353,20 +409,26 @@ void CChaosFiles::LoadAll()
                 aFiles[i].pClip = LoadClip(path + extension);
             }
         }
-        if (i != FILE_NEXTBOT_RACCA && i != FILE_NEXTBOT_PUNAL)  // these two have got a picture, the others words
+        if (i != FILE_NEXTBOT_RACCA && i != FILE_NEXTBOT_PUNAL && i != FILE_SPIDER)  // these have got a picture, the others words
         {
             aFiles[i].aSubtitles = LoadSubtitles(path + L".txt", aFiles[i].aWords);
             continue;
+        }
+        if (i == FILE_SPIDER)
+        {
+            aFiles[i].pictureSize = BIG_PICTURE_SIZE;
+            aFiles[i].aData = ReadWholeFile(path + L".bin");
         }
         for (const wchar_t* extension : {L".jpg", L".png", L".jpeg"})
         {
             if (aFiles[i].aPicture.empty())
             {
-                aFiles[i].aPicture = LoadPicture(path + extension);
+                aFiles[i].aPicture = LoadPicture(path + extension, aFiles[i].pictureSize);
             }
         }
     }
     LoadFolder();
+    LoadShouts(folder);
     bReady = true;
 }
 
@@ -393,7 +455,7 @@ bool CChaosFiles::IsReady()
             sounds += file.pClip != nullptr;
             pictures += !file.aPicture.empty();
         }
-        CModLog::Write("Archivos del caos: %d de %d audios y %d de 2 fotos. Lobotomia: %d imagenes y %d sonidos. Textos propios: %d",
+        CModLog::Write("Archivos del caos: %d de %d audios y %d de 3 fotos. Lobotomia: %d imagenes y %d sonidos. Textos propios: %d",
             sounds, FILE_COUNT, pictures, static_cast<int>(aFlashes.size()), static_cast<int>(aNoises.size()), words);
     }
     return bReady;
@@ -418,9 +480,9 @@ std::wstring CChaosFiles::GetWords(eChaosFile file, const char* key)
     return it == aFiles[file].aWords.end() ? L"" : it->second;
 }
 
-static RwRaster* CreatePicture(const std::vector<uint32_t>& aPicture, int level)
+static RwRaster* CreatePicture(const std::vector<uint32_t>& aPicture, int pictureSize, int level)
 {
-    const int size = PICTURE_SIZE >> level;
+    const int size = pictureSize >> level;
     const int step = 1 << level;
     RwRaster* pRaster = RwRasterCreate(size, size, 32, rwRASTERTYPETEXTURE | rwRASTERFORMAT8888);
     RwUInt8* pData = pRaster ? RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE) : nullptr;
@@ -440,7 +502,7 @@ static RwRaster* CreatePicture(const std::vector<uint32_t>& aPicture, int level)
             uint32_t aSum[3]{};
             for (int i = 0; i < step * step; i++)
             {
-                const uint32_t color = aPicture[static_cast<size_t>(y * step + i / step) * PICTURE_SIZE + x * step + i % step];
+                const uint32_t color = aPicture[static_cast<size_t>(y * step + i / step) * pictureSize + x * step + i % step];
                 aSum[0] += color >> 16 & 0xFF;
                 aSum[1] += color >> 8 & 0xFF;
                 aSum[2] += color & 0xFF;
@@ -468,9 +530,15 @@ RwRaster* CChaosFiles::GetPicture(eChaosFile file, float distance)
     RwRaster*& pRaster = aFiles[file].apRasters[level];
     if (!pRaster)
     {
-        pRaster = CreatePicture(aFiles[file].aPicture, level);
+        pRaster = CreatePicture(aFiles[file].aPicture, aFiles[file].pictureSize, level);
     }
     return pRaster;
+}
+
+const std::vector<uint8_t>& CChaosFiles::GetData(eChaosFile file)
+{
+    static const std::vector<uint8_t> aNone;
+    return IsReady() ? aFiles[file].aData : aNone;
 }
 
 int CChaosFiles::GetFlashCount()

@@ -31,6 +31,7 @@ public:
 
     // only for this player, also when the mode is off. It waits until it is possible
     static void StartPrivate(int effect, uint32_t durationMs);
+    static bool StopPrivate(int effect);  // false - it isn't happening
 
     static void HandlePacket(const Packets::Chaos::ChaosModeState& packet);
     static void HandlePacket(const Packets::Chaos::ChaosVote& packet);

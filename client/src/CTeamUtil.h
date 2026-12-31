@@ -52,6 +52,7 @@ enum eProtection
     PROTECTION_JUMP = 2
 };
 void Protect(eProtection reason, bool isProtected);
+bool IsProtected();
 
 bool IsMe(playerid_t playerid);
 std::string GetName(playerid_t playerid);

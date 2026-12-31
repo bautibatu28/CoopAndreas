@@ -1,5 +1,7 @@
 #include "CErrand.h"
 #include "CErrandCrew.h"
+#include "CBeastFight.h"
+#include "CGuard.h"
 #include "CMountain.h"
 #include "network/packets/players.h"
 #include "network/packet_types.h"
@@ -241,6 +243,11 @@ PACKET_HANDLER(ePacketType::STORY_STATE, Packets::Story::StoryState* pStoryState
     CMountain::HandlePacket(*pStoryState);
 }
 
+PACKET_HANDLER(ePacketType::STORY_ACT, Packets::Story::StoryAct* pStoryAct)
+{
+    CBeastFight::HandlePacket(*pStoryAct);
+}
+
 PACKET_HANDLER(ePacketType::PLAYER_ACCOUNT, Packets::Players::PlayerAccount* pPlayerAccount)
 {
     CWallet::HandlePacket(*pPlayerAccount);
@@ -290,4 +297,9 @@ PACKET_HANDLER(ePacketType::ERRAND_STATE, Packets::Errand::ErrandState* pErrandS
 PACKET_HANDLER(ePacketType::ERRAND_GRANT, Packets::Errand::ErrandGrant* pErrandGrant)
 {
     CErrandCrew::HandlePacket(*pErrandGrant);
+}
+
+PACKET_HANDLER(ePacketType::GUARD_STATE, Packets::Guard::GuardState* pGuardState)
+{
+    CGuard::HandlePacket(*pGuardState);
 }

@@ -30,6 +30,8 @@ enum ePower
 };
 
 static constexpr int NEXTBOT_COUNT = 2;
+static constexpr int MAX_SPIDER_TURN = 4095;
+static constexpr int MAX_SPIDER_STATE = 15;
 static constexpr float MAX_COORDINATE = 20000.0f;
 static constexpr float MAX_SPEED = 5.0f;
 
@@ -124,6 +126,7 @@ enum eActor
     ACTOR_THIEF,
     ACTOR_GUARD,
     ACTOR_SOY,
+    ACTOR_CULT,   // the ones who want the president, see CGuardChase
     ACTOR_COUNT
 };
 static constexpr int MAX_ACTOR_VARIANT = 7;
@@ -516,6 +519,66 @@ private:
         serialize_int(stream, variant, 0, ChaosShared::MAX_ACTOR_VARIANT);
         serialize_uint32(stream, startedAt);
         return true;
+    }
+};
+
+// whoever is chased by the spider -> everyone. It is moved by his computer, so it is always where he sees it. When it goes to
+// another one, `owner` is the next one, and `turn` is one more
+class ChaosSpider : public Packet
+{
+    DEFINE_PACKET_TYPE(ChaosSpider, ePacketType::CHAOS_SPIDER, ePacketChannel::SYNC);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    uint32_t startedAt = 0;  // of the effect
+    playerid_t owner{};
+    int32_t turn = 0;
+    int32_t state = 0;
+    bool isBorn = false;  // it is already somewhere
+    CVector position{};
+    CVector front{};
+    CVector up{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_uint32(stream, startedAt);
+        serialize_playerid(stream, owner);
+        serialize_int(stream, turn, 0, ChaosShared::MAX_SPIDER_TURN);
+        serialize_int(stream, state, 0, ChaosShared::MAX_SPIDER_STATE);
+        serialize_bool(stream, isBorn);
+        if (!isBorn)
+        {
+            return true;
+        }
+        return ChaosShared::SerializeVector(stream, position, ChaosShared::MAX_COORDINATE) && ChaosShared::SerializeVector(stream, front, 1.1f) &&
+               ChaosShared::SerializeVector(stream, up, 1.1f);
+    }
+};
+
+// player -> everyone: a rocket of whoever has got the physics of Half-Life. It is told twice, when it leaves and when it explodes
+class HalfRocket : public Packet
+{
+    DEFINE_PACKET_TYPE(HalfRocket, ePacketType::HALF_ROCKET, ePacketChannel::EVENT);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    uint32_t number = 0;  // of this player
+    bool hasExploded = false;
+    CVector position{};
+    CVector direction{};
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_uint32(stream, number);
+        serialize_bool(stream, hasExploded);
+        return ChaosShared::SerializeVector(stream, position, ChaosShared::MAX_COORDINATE) &&
+               (hasExploded || ChaosShared::SerializeVector(stream, direction, 1.1f));
     }
 };
 }  // namespace Packets::Chaos

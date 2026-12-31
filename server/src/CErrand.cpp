@@ -16,6 +16,7 @@ static State state;
 static bool bLoaded = false;
 static int aCreated[PLACE_COUNT]{};                              // how many of them there have been
 static std::map<uint32_t, std::array<int, PLACE_COUNT>> aOwned;  // player -> how many of them he moves in each place
+static std::map<uint32_t, std::array<int, PLACE_COUNT>> aMissed;  // how many times in a row he has said that he has got less
 static std::map<uint32_t, uint32_t> aDugAt;                      // player -> server time
 static int nFighters = 1;
 
@@ -73,6 +74,7 @@ static void Begin(int stage)
         aCreated[i] = 0;
     }
     aOwned.clear();
+    aMissed.clear();
     Save();
     CServerLog::Write("Milanesas: etapa %d, entregadas %d de %d", stage, CountBits(state.done), SITE_COUNT);
 }
@@ -99,6 +101,7 @@ static void BeginWave(int wave)
     state.waveAt = GetNow();
     where.hasBegun = true;
     where.waiting = std::min(aFirst[wave] + aMore[wave] * (nFighters - 1), MAX_CROWD);
+    CServerLog::Write("Milanesas: tanda %d de %d, %d muertos para %d jugadores", wave + 1, WAVE_COUNT, where.waiting, nFighters);
 }
 
 // Somebody has gone away, or there is nobody left
@@ -174,6 +177,7 @@ void CErrand::HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlayer)
 {
     const uint32_t player = pNetworkPlayer->m_playerId.value();
     aDugAt.erase(player);
+    aMissed.erase(player);
     const auto it = aOwned.find(player);
     if (it == aOwned.end())
     {
@@ -189,6 +193,37 @@ void CErrand::HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlayer)
     }
     aOwned.erase(it);
     SendToEverybody();
+}
+
+// If there is somebody in the count who nobody has got, the others would wait for him for ever. One time isn't enough: what he
+// has just been given could be on its way
+static bool Recount(int place, uint32_t player, int count)
+{
+    static constexpr int TIMES = 3;
+    State::SPlace& where = state.aPlaces[place];
+    const auto it = aOwned.find(player);
+    const int owned = it != aOwned.end() ? it->second[place] : 0;
+    int& missed = aMissed[player][place];
+    missed = count < owned ? missed + 1 : 0;
+    if (missed >= TIMES)
+    {
+        it->second[place] = count;
+        missed = 0;
+    }
+    int alive = 0;
+    for (const auto& other : aOwned)
+    {
+        alive += other.second[place];
+    }
+    if (alive >= where.alive)
+    {
+        return false;
+    }
+    CServerLog::Write("Milanesas: faltaban %d en el lugar %d, salen de nuevo", where.alive - alive, place);
+    where.waiting = std::min(where.waiting + where.alive - alive, MAX_CROWD);
+    where.alive = alive;
+    where.isStolen = where.isStolen && alive > 0;
+    return true;
 }
 
 void CErrand::Handle(const Packets::Errand::ErrandEvent& packet, CNetworkPlayer* pNetworkPlayer)
@@ -262,6 +297,12 @@ void CErrand::Handle(const Packets::Errand::ErrandEvent& packet, CNetworkPlayer*
         CheckPlace(place);
         break;
     }
+    case EVENT_HAVE:
+        if (!isOpen || !Recount(place, player, packet.value))
+        {
+            return;
+        }
+        break;
     case EVENT_STOLEN:
         if (!isSiteOpen || place != SITE_SAN_FIERRO || where.isStolen || where.alive <= 0)
         {

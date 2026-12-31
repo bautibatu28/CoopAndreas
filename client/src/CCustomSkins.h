@@ -15,6 +15,7 @@ public:
 
     static int GetCount();  // without the aliens
     static int FindHidden(const wchar_t* name);  // the others of that folder. -1 - there is none
+    static int FindSuit(int index);  // the same person well dressed (name_traje), or the same skin if there isn't any
     static int GetAlien(int variant);  // from CoopAndreas\caos, -1 - there is none
     static const std::wstring& GetName(int index);
     static int GetModel(int index);

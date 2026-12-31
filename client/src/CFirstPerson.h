@@ -16,6 +16,8 @@ public:
 
     // while it is forced the player can't switch it, then it is as it was before
     static void SetForced(bool isForced);
+    // on foot, instead of the ones of his head. `roll` - radians. Null - the usual ones
+    static void SetEyes(const CVector* pEyes, float roll = 0.0f);
 
     static void MoveCamera(CCamera* pCamera);
     static bool GetAimSource(CCamera* pCamera, CVector& source);
@@ -38,6 +40,9 @@ private:
     static inline bool ms_bActive = false;  // the last frame was in the first person
     static inline CVector ms_vecEyes{};
     static inline CVector ms_vecOffset{};  // smoothed, relative to the ped
+    static inline bool ms_bOwnEyes = false;
+    static inline CVector ms_vecOwnEyes{};
+    static inline float ms_fOwnRoll = 0.0f;
     static inline bool ms_bTurning = false;
     static inline bool ms_bWasInVehicle = false;
     static inline int ms_nSavedCarZoom = -1;

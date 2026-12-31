@@ -19,5 +19,6 @@ public:
     static void CallGuards(CPlayerPed* pPlayer);
 
     // the dead ones are breaded: only the fire is good against them
+    static void DrawMarks();  // the arrows over the ones who are fighting
     static float ChangeDamage(const CPed* pPed, float amount, int weapon);
 };

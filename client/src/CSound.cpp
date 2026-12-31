@@ -16,6 +16,7 @@ static constexpr int GAME_MAX_VOLUME = 64;
 
 static std::mutex mixerMutex;
 static CSoundMixer mixer;
+static std::vector<std::shared_ptr<CSoundSource>> aSources;
 static std::atomic<bool> isStarted = false;
 static std::atomic<bool> isFinishing = false;
 static std::atomic<bool> isFinished = false;
@@ -78,6 +79,26 @@ struct SOutput
     }
 };
 
+static std::vector<std::shared_ptr<CSoundSource>> GetSources()
+{
+    std::lock_guard<std::mutex> lock(mixerMutex);
+    return aSources;
+}
+
+// without the lock, they may have to read from the disk
+static void MixSources(int16_t* pStereo)
+{
+    static constexpr uint32_t LATENCY_MS = (BUFFER_COUNT - 1) * BUFFER_FRAMES * 1000 / CSoundSynth::RATE;
+    for (const std::shared_ptr<CSoundSource>& pSource : GetSources())
+    {
+        if (!pSource->Mix(pStereo, BUFFER_FRAMES, LATENCY_MS))
+        {
+            std::lock_guard<std::mutex> lock(mixerMutex);
+            aSources.erase(std::remove(aSources.begin(), aSources.end(), pSource), aSources.end());
+        }
+    }
+}
+
 void CSound::Run()
 {
     static SOutput output;
@@ -99,7 +120,7 @@ void CSound::Run()
         }
         {
             std::lock_guard<std::mutex> lock(mixerMutex);
-            if (mixer.IsSilent())
+            if (mixer.IsSilent() && aSources.empty())
             {
                 continue;
             }
@@ -115,6 +136,7 @@ void CSound::Run()
                 hasFailed = true;
                 std::lock_guard<std::mutex> lock(mixerMutex);
                 mixer.Clear();  // so it doesn't sound later
+                aSources.clear();
                 continue;
             }
             failedAt = 0;
@@ -128,12 +150,13 @@ void CSound::Run()
             }
             {
                 std::lock_guard<std::mutex> lock(mixerMutex);
-                if (mixer.IsSilent())
+                if (mixer.IsSilent() && aSources.empty())
                 {
                     break;
                 }
                 mixer.Mix(output.aSamples[i], BUFFER_FRAMES, fMasterVolume);
             }
+            MixSources(output.aSamples[i]);
             header.dwFlags &= ~WHDR_DONE;
             if (waveOutWrite(output.hWave, &header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
             {
@@ -210,6 +233,19 @@ int CSound::PlayClip(const ClipPtr& pClip, float volume, bool isLooping, float s
     }
     SetEvent(hEvent);
     return handle;
+}
+
+void CSound::PlaySource(const std::shared_ptr<CSoundSource>& pSource)
+{
+    if (!Start())
+    {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mixerMutex);
+        aSources.push_back(pSource);
+    }
+    SetEvent(hEvent);
 }
 
 void CSound::SetClipVolume(int handle, float left, float right)

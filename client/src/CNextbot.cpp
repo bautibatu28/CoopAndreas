@@ -10,9 +10,12 @@
 #include "CChaosStrike.h"
 #include "CChaosTools.h"
 #include "CErrand.h"
+#include "CHalfLife.h"
+#include "CGuard.h"
 #include "CMountain.h"
 #include "CServerTime.h"
 #include "CSound.h"
+#include "CSpider.h"
 #include <deque>
 #include <map>
 
@@ -468,6 +471,9 @@ static void CCoronas__Render_Hook()
     CChaosAbduction::DrawInWorld();
     CMountain::DrawInWorld();
     CErrand::DrawInWorld();
+    CGuard::DrawInWorld();
+    CSpider::DrawInWorld();
+    CHalfLife::DrawInWorld();
     C3dShapes::Flush();
 }
 

@@ -1,8 +1,12 @@
 ﻿#include "CBakery.h"
 #include "CErrand.h"
+#include "CMapSkin.h"
+#include "CBeastFight.h"
+#include "CGuard.h"
 #include "CMountain.h"
 #include "CScenery.h"
 #include "CSoundWatch.h"
+#include "CVenueMusic.h"
 #include "CVenues.h"
 #include "CLocalPlayer.h"
 #include "CNetworkPlayerManager.h"
@@ -131,6 +135,7 @@ public:
 #endif
             CIntoxication::Process();
             COwnRadio::Process();
+            CVenueMusic::Process();
 
             if (/*CNetwork::m_bConnected*/ CNetwork::m_bAuthenticated)
             {
@@ -277,6 +282,8 @@ public:
                 CChaosMode::Process();
                 CMountain::Process();
                 CErrand::Process();
+                CGuard::Process();
+                CMapSkin::Process();
                 CFirstPerson::Process();
 
                 static uint32_t crashHotkeyPressedAt = 0;
@@ -302,6 +309,7 @@ public:
                 CChaosMode::Stop();
                 CMountain::Reset();
                 CErrand::Reset();
+                CGuard::Reset();
                 CTeamPlay::Stop();
                 if (CEmoteSync::IsActive())
                 {
@@ -315,6 +323,10 @@ public:
             CScriptGuard::Draw("los jugadores en el mapa", CNetworkPlayerMapPin::Process);
             CScriptGuard::Draw("las marcas en el mapa", CNetworkPlayerWaypoint::Process);
             CScriptGuard::Draw("la marca del paquete", CChaosCall::DrawOnMap);
+            CScriptGuard::Draw("los iconos del mapa", CMapSkin::Draw);
+            CScriptGuard::Draw("las entregas en el mapa", CErrand::DrawOnMap);
+            CScriptGuard::Draw("Bigfoot en el mapa", CBeastFight::DrawOnMap);
+            CScriptGuard::Draw("el presidente en el mapa", CGuard::DrawOnMap);
         };
         Events::drawingEvent += []
         {
@@ -338,6 +350,8 @@ public:
             CScriptGuard::Draw("los nombres", CNetworkPlayerNameTag::Process);
             CScriptGuard::Draw("los que estan parados", CScenery::Draw);
             CScriptGuard::Draw("las milanesas", CErrand::Draw);
+            CScriptGuard::Draw("la pelea de Bigfoot", CBeastFight::Draw);
+            CScriptGuard::Draw("el presidente", CGuard::Draw);
             CChat::Draw();
             CChat::DrawInput();
             CEmoteMenu::Draw();

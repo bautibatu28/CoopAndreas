@@ -3,7 +3,7 @@
 #include "C3dShapes.h"
 #include "CChaosActors.h"
 #include "CChaosFiles.h"
-#include "CChaosHud.h"
+#include "CMissionHud.h"
 #include "CChaosTools.h"
 #include "CCurse.h"
 #include "CCustomSkins.h"
@@ -12,6 +12,7 @@
 #include "CErrandPlaces.h"
 #include "CErrandVoices.h"
 #include "CLocalPeds.h"
+#include "CMapSkin.h"
 #include "CModLog.h"
 #include "CMountain.h"
 #include "CSceneTools.h"
@@ -20,9 +21,8 @@
 #include "CUnicode.h"
 #include "CVenues.h"
 #include "CWallet.h"
-#include "UI/CBigFont.h"
 #include "UI/CChat.h"
-#include "UI/CShapes.h"
+#include <CHudColours.h>
 #include "CChaosActions.h"
 #include <map>
 
@@ -302,6 +302,12 @@ static void Talk(const char* anim, const char* file)
     }
 }
 
+static void TellJob()
+{
+    MissionHud::Tell(L"Enterr\u00E1 las ~y~milanesas~w~ en los cinco cementerios.");
+    MissionHud::Help(L"Las ~y~calaveras~w~ del mapa son los cementerios. Escrib\u00ED ~y~/milanesas~w~ en el chat para ver las pistas.");
+}
+
 static void PlayOffer()
 {
     static const CVector aFrom[] = {CVector(0.45f, 3.3f, 1.65f), CVector(-0.3f, 1.7f, 1.6f), CVector(-0.9f, 5.0f, 2.2f), CVector(0.25f, 1.5f, 1.55f),
@@ -325,7 +331,7 @@ static void PlayOffer()
     {
         EndScene();
         CSound::Play(SOUND_MENU_CHOOSE);
-        CChaosHud::Announce(L"Ten\u00E9s las bolsas. Escrib\u00ED /milanesas para ver las pistas");
+        TellJob();
     }
 }
 
@@ -390,7 +396,8 @@ static void PlayReturn()
     if (time > GetReturnLength())
     {
         EndScene();
-        CChaosHud::Announce(L"Est\u00E1n empanados: las balas casi no les hacen nada. \u00A1Agarr\u00E1 el lanzallamas de la olla y fre\u00EDlos!");
+        MissionHud::Tell(L"\u00A1Fre\u00ED a los ~r~muertos~w~!");
+        MissionHud::Help(L"Est\u00E1n empanados: las balas casi no les hacen nada. Agarr\u00E1 el ~y~lanzallamas~w~ que est\u00E1 en la olla.");
         CSound::Play(SOUND_BAD);
     }
 }
@@ -431,6 +438,7 @@ static void PlayLast()
     if (time > GetVanishTime() + CLEARS_FOR)
     {
         EndScene();
+        MissionHud::Passed(PAY_AT_THE_END);
     }
 }
 
@@ -478,7 +486,7 @@ static void ProcessOffer(CPlayerPed* pPlayer)
     }
     if (distance < TALK_DISTANCE && !IsInVehicle(pPlayer))
     {
-        sPrompt = L"{ffc850}Y{ffffff}  Aceptar el trabajo";
+        sPrompt = L"Apret\u00E1 ~y~Y~w~ para aceptar el trabajo.";
         if (bKeyDown && now - nToldAt > 1500)
         {
             nToldAt = now;
@@ -516,21 +524,20 @@ static void ProcessDigging(int site, CPlayerPed* pPlayer)
 {
     const auto& where = state.aPlaces[site];
     const uint32_t now = GetTickCount();
-    const std::wstring key = L"{ffc850}Y{ffffff}  ";
     if (where.isStolen)
     {
-        sPrompt = L"{ff6a5a}Se llevaron la bolsa. {ffffff}Corr\u00E9 al hippie y tocalo";
+        sPrompt = L"~r~Se llevaron la bolsa.~w~ Corr\u00E9 al hippie y tocalo.";
         StopDigging();
         return;
     }
     if (IsTaken(site) && where.hasBegun && where.waiting + where.alive > 0)
     {
-        sPrompt = L"{ff6a5a}Est\u00E1n usando el pozo. {ffffff}Primero hay que sacarlos";
+        sPrompt = L"~r~Est\u00E1n usando el pozo.~w~ Primero hay que sacarlos.";
         StopDigging();
         return;
     }
     fPromptPart = static_cast<float>(where.progress) / DIG_STEPS;
-    sPrompt = key + (where.progress == 0 ? L"Manten\u00E9 apretado para enterrar las milanesas" : L"Segu\u00ED cavando");
+    sPrompt = L"Manten\u00E9 apretada la ~y~Y~w~ para enterrar las milanesas.";
     if (!bKeyDown || (nHurtAt != 0 && now - nHurtAt < 1100))
     {
         StopDigging();
@@ -825,7 +832,7 @@ static void ProcessReturn(CPlayerPed* pPlayer)
         if (nHintAt == 0 || now - nHintAt > 12000)
         {
             nHintAt = std::max<uint32_t>(now, 1);
-            CChaosHud::Announce(L"Est\u00E1 esperando a los dem\u00E1s para pagarles");
+            MissionHud::Tell(L"Est\u00E1 esperando a los ~b~dem\u00E1s~w~ para pagarles.");
         }
         return;
     }
@@ -854,7 +861,7 @@ static void ProcessFlames(CPlayerPed* pPlayer)
     if (GiveWeapon(pPlayer, WEAPON_FTHROWER, FLAME_AMMO))
     {
         CSound::Play(SOUND_GOOD);
-        CChaosHud::Announce(L"\u00A1A fre\u00EDrlos!");
+        MissionHud::Tell(L"\u00A1A fre\u00EDrlos!", 3.0f);
     }
 }
 
@@ -984,6 +991,7 @@ static void ProcessNews()
 // What the server tells
 
 static bool bAwake = false;  // it still has to be said
+static uint32_t nGoBackAt = 0;  // when it is written where they have to go
 
 static void OnDelivered(int before)
 {
@@ -997,8 +1005,8 @@ static void OnDelivered(int before)
         const int pay = state.wasHot ? PAY_HOT : PAY_COLD;
         CWallet::Add(pay);
         CSound::Play(SOUND_COIN);
-        CChaosHud::Announce(std::wstring(aPlaces[i].name) + L": " + std::to_wstring(CountBits(state.done)) + L" de " + std::to_wstring(SITE_COUNT) +
-                            (state.wasHot ? L". Llegaron calientes, +" : L". Llegaron fr\u00EDas, +") + CWallet::GetText(pay));
+        MissionHud::Tell(L"Entrega hecha: " + std::wstring(aPlaces[i].name) + L". Van ~y~" + std::to_wstring(CountBits(state.done)) + L" de " +
+                         std::to_wstring(SITE_COUNT) + (state.wasHot ? L"~w~. Llegaron calientes: ~g~+" : L"~w~. Llegaron fr\u00EDas: ~g~+") + CWallet::GetText(pay));
         CModLog::Write("Milanesas: entregada la %d", i);
     }
 }
@@ -1038,7 +1046,7 @@ void CErrand::HandlePacket(const Packets::Errand::ErrandState& packet)
             }
             else
             {
-                CChaosHud::Announce(L"Aceptaron un trabajo raro: entregar milanesas. Escrib\u00ED /milanesas para ver las pistas");
+                TellJob();
             }
             break;
         case STAGE_CURSED:
@@ -1052,12 +1060,14 @@ void CErrand::HandlePacket(const Packets::Errand::ErrandState& packet)
             break;
         case STAGE_OVER:
             CWallet::Add(PAY_AT_THE_END);
-            CSound::Play(SOUND_COIN);
-            CChaosHud::Announce(L"\u00A1Terminaron las entregas! +" + CWallet::GetText(PAY_AT_THE_END));
             nNewsAt = std::max<uint32_t>(GetTickCount() + NEWS_AFTER_MS, 1);
             if (canWatch && distance < SCENE_DISTANCE)
             {
                 BeginScene(SCENE_LAST);
+            }
+            else
+            {
+                MissionHud::Passed(PAY_AT_THE_END);
             }
             break;
         default:
@@ -1098,6 +1108,7 @@ static void ProcessCurse()
     {
         bAwake = false;
         CErrandVoices::Say(VOICE_AWAKE);
+        nGoBackAt = std::max<uint32_t>(GetTickCount() + static_cast<uint32_t>(CErrandVoices::GetLength(VOICE_AWAKE) * 1000.0f) + 1500, 1);
     }
 }
 
@@ -1118,6 +1129,14 @@ void CErrand::Process()
     }
     CErrandVoices::Process();
     ProcessCurse();
+    if (nGoBackAt != 0 && static_cast<int32_t>(GetTickCount() - nGoBackAt) >= 0)
+    {
+        nGoBackAt = 0;
+        if (state.stage == STAGE_CURSED)
+        {
+            MissionHud::Tell(L"Volv\u00E9 al cementerio de ~y~Las Brujas~w~ a cobrar.");
+        }
+    }
     CPlayerPed* pPlayer = GetPlayer();
     const bool hasFightBegun = state.stage != STAGE_FIGHT ||
                                (GetStageTime() > GetReturnLength() && static_cast<int32_t>(g_serverTime - state.waveAt) > (state.wave == 0 ? 0 : 4000));
@@ -1203,76 +1222,29 @@ void CErrand::DrawInWorld()
 
 // The screen
 
-static SBigText Text(float x, float y, const SShapeColor& color, float scale = 1.0f)
+static std::wstring GetClock(int seconds)
 {
-    SBigText text;
-    text.x = x;
-    text.y = y;
-    text.scale = scale;
-    text.red = static_cast<uint8_t>(color.red);
-    text.green = static_cast<uint8_t>(color.green);
-    text.blue = static_cast<uint8_t>(color.blue);
-    return text;
+    wchar_t clock[16];
+    swprintf(clock, std::size(clock), L"%d:%02d", seconds / 60, seconds % 60);
+    return clock;
 }
 
-static void DrawPrompt()
-{
-    const float unit = RsGlobal.maximumHeight / 1080.0f;
-    const float textWidth = CBigFont::GetSegmentsWidth(BIG_FONT_NORMAL, sPrompt);
-    const float width = std::max(textWidth + 70.0f * unit, 420.0f * unit);
-    const float height = (fPromptPart >= 0.0f ? 78.0f : 58.0f) * unit;
-    const float left = (RsGlobal.maximumWidth - width) * 0.5f;
-    const float top = RsGlobal.maximumHeight * 0.70f;
-    Shapes::Leaning(left, top, width, height, 14.0f * unit, {20.0f, 13.0f, 9.0f, 0.86f}, {40.0f, 22.0f, 12.0f, 0.86f});
-    Shapes::Leaning(left, top, 8.0f * unit, height, 14.0f * unit, {232.0f, 164.0f, 60.0f}, {232.0f, 164.0f, 60.0f});
-    if (fPromptPart >= 0.0f)
-    {
-        const float barLeft = left + 34.0f * unit;
-        const float barWidth = width - 68.0f * unit;
-        Shapes::Box(barLeft, top + height - 20.0f * unit, barWidth, 8.0f * unit, {255.0f, 255.0f, 255.0f, 0.18f});
-        Shapes::Box(barLeft, top + height - 20.0f * unit, barWidth * std::clamp(fPromptPart, 0.0f, 1.0f), 8.0f * unit, {232.0f, 164.0f, 60.0f});
-    }
-    Shapes::Flush();
-    if (CBigFont::Begin())
-    {
-        CBigFont::DrawSegments(BIG_FONT_NORMAL, sPrompt, left + (width - textWidth) * 0.5f, top + 30.0f * unit);
-        CBigFont::End();
-    }
-}
-
-// how warm they are, over the radar
-static void DrawHeat()
+// how warm they are
+static int DrawHeat(int line)
 {
     static constexpr float SHOWN_COLD_S = 12.0f;
     if (state.stage != STAGE_DELIVER || state.hotSince == 0 || CTheScripts::IsPlayerOnAMission())
     {
-        return;
+        return line;
     }
     const float left = (static_cast<float>(HOT_MS) - static_cast<int32_t>(g_serverTime - state.hotSince)) / 1000.0f;
     if (left < -SHOWN_COLD_S)
     {
-        return;
+        return line;
     }
-    const float part = std::clamp(left * 1000.0f / HOT_MS, 0.0f, 1.0f);
-    const float unit = RsGlobal.maximumHeight / 1080.0f;
-    const float width = 250.0f * unit;
-    const float x = 60.0f * unit;
-    const float y = RsGlobal.maximumHeight * 0.655f;
-    const SShapeColor hot = {240.0f, 120.0f, 40.0f};
-    const SShapeColor cold = {110.0f, 180.0f, 235.0f};
-    const SShapeColor color = cold.Mix(hot, std::min(part * 1.8f, 1.0f));
-    Shapes::Box(x, y, width, 34.0f * unit, {14.0f, 10.0f, 8.0f, 0.62f});
-    Shapes::Box(x, y + 28.0f * unit, width * part, 6.0f * unit, color);
-    Shapes::Flush();
-    if (CBigFont::Begin())
-    {
-        const int seconds = std::max(static_cast<int>(left), 0);
-        wchar_t clock[48];
-        swprintf(clock, std::size(clock), left > 0.0f ? L"Milanesas calientes  %d:%02d" : L"Las milanesas se enfriaron", seconds / 60, seconds % 60);
-        const float textWidth = CBigFont::GetWidth(BIG_FONT_SMALL, clock);
-        CBigFont::Draw(BIG_FONT_SMALL, clock, Text(x + width * 0.5f, y + 14.0f * unit, color, std::min(1.0f, (width - 16.0f * unit) / std::max(textWidth, 1.0f))));
-        CBigFont::End();
-    }
+    MissionHud::DrawValue(line, left > 0.0f ? L"Calientes" : L"Milanesas", left > 0.0f ? GetClock(static_cast<int>(left)) : L"Fr\u00EDas",
+        left > 60.0f ? HUD_COLOUR_ORANGE : left > 0.0f ? HUD_COLOUR_RED : HUD_COLOUR_BLUELIGHT);
+    return line + 1;
 }
 
 static void DrawFight()
@@ -1282,34 +1254,24 @@ static void DrawFight()
         return;
     }
     const auto& where = state.aPlaces[SITE_FIGHT];
-    const float unit = RsGlobal.maximumHeight / 1080.0f;
-    const std::wstring text = L"{ff6a3a}Tanda " + std::to_wstring(state.wave + 1) + L" de " + std::to_wstring(WAVE_COUNT) + L"   {ffffff}Faltan fre\u00EDr " +
-                              std::to_wstring(where.waiting + where.alive);
-    const float textWidth = CBigFont::GetSegmentsWidth(BIG_FONT_NORMAL, text);
-    const float width = textWidth + 70.0f * unit;
-    const float left = (RsGlobal.maximumWidth - width) * 0.5f;
-    const float top = RsGlobal.maximumHeight * 0.05f;
-    Shapes::Leaning(left, top, width, 54.0f * unit, 14.0f * unit, {26.0f, 4.0f, 4.0f, 0.86f}, {58.0f, 8.0f, 6.0f, 0.86f});
-    Shapes::Flush();
-    if (CBigFont::Begin())
-    {
-        CBigFont::DrawSegments(BIG_FONT_NORMAL, text, left + 35.0f * unit, top + 27.0f * unit);
-        CBigFont::End();
-    }
+    MissionHud::DrawValue(0, L"Tanda", std::to_wstring(state.wave + 1) + L" de " + std::to_wstring(WAVE_COUNT), HUD_COLOUR_WHITE);
+    MissionHud::DrawValue(1, L"Muertos", std::to_wstring(where.waiting + where.alive), HUD_COLOUR_RED);
 }
 
 void CErrand::Draw()
 {
-    if (!bKnown || !CBigFont::IsReady() || nScene != SCENE_NONE || FrontEndMenuManager.m_bMenuActive)
+    MissionHud::Prompt(nScene == SCENE_NONE ? sPrompt : std::wstring());
+    if (!bKnown || nScene != SCENE_NONE || MissionHud::IsHidden())
     {
         return;
     }
-    DrawHeat();
-    DrawFight();
-    if (!sPrompt.empty())
+    const int line = DrawHeat(0);
+    if (fPromptPart > 0.0f)
     {
-        DrawPrompt();
+        MissionHud::DrawBar(line, L"Pozo", fPromptPart, HUD_COLOUR_GREEN);
     }
+    DrawFight();
+    CErrandCrew::DrawMarks();
 }
 
 // The keyboard
@@ -1392,6 +1354,29 @@ void CErrand::Reset()
     state = Packets::Errand::ErrandState();
     bKnown = bAwake = bWitnessed = bKeyDown = false;
     nNewsAt = 0;
+}
+
+// Only when the errand has begun: the tramp has to be found. A skull for each one who is still hungry
+void CErrand::DrawOnMap()
+{
+    if (!bKnown || CTheScripts::IsPlayerOnAMission())
+    {
+        return;
+    }
+    if (state.stage == STAGE_DELIVER)
+    {
+        for (int i = 0; i < SITE_FIGHT; i++)
+        {
+            if (!(state.done & 1 << i))
+            {
+                CMapSkin::DrawIcon(aPlaces[i].grave, RADAR_SPRITE_LOGOSYNDICATE, true);
+            }
+        }
+    }
+    else if (state.stage == STAGE_CURSED)
+    {
+        CMapSkin::DrawIcon(HOBO, RADAR_SPRITE_LOGOSYNDICATE, true);
+    }
 }
 
 // a new game or a saved one: whoever was there is gone

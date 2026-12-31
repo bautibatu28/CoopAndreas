@@ -117,6 +117,16 @@ void CFirstPerson::SetForced(bool isForced)
     SetEnabled(isForced || ms_bEnabledBefore);
 }
 
+void CFirstPerson::SetEyes(const CVector* pEyes, float roll)
+{
+    ms_bOwnEyes = pEyes != nullptr;
+    ms_fOwnRoll = roll;
+    if (pEyes)
+    {
+        ms_vecOwnEyes = *pEyes;
+    }
+}
+
 bool CFirstPerson::IsUsable(CCamera* pCamera)
 {
     CPlayerPed* pPed = FindPlayerPed(0);
@@ -319,6 +329,18 @@ void CFirstPerson::MoveCamera(CCamera* pCamera)
     {
         ms_vecEyes = FindEyes(pPed, cam.m_vecFront);
         ms_pVehicle = nullptr;
+        if (ms_bOwnEyes)
+        {
+            ms_vecEyes = ms_vecOwnEyes;
+            // it leans around where it looks to
+            CMatrix& matrix = pCamera->m_mCameraMatrix;
+            const float c = cosf(ms_fOwnRoll);
+            const float s = sinf(ms_fOwnRoll);
+            const CVector right = matrix.right;
+            const CVector top = matrix.at;
+            matrix.right = right * c + top * s;
+            matrix.at = top * c - right * s;
+        }
     }
     ms_bActive = true;
 

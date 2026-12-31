@@ -21,7 +21,9 @@
 #include "CFirstPerson.h"
 #include "CIntoxication.h"
 #include "CModLog.h"
+#include "CHalfLife.h"
 #include "CNextbot.h"
+#include "CSpider.h"
 #include "CServerTime.h"
 #include "CSkinSync.h"
 #include "CSound.h"
@@ -1056,7 +1058,8 @@ static const std::vector<SChaosEffect>& GetTable()
         aTable.insert(aTable.end(), pExtra, pExtra + count);
         for (auto getAll : {CChaosSky::GetAll, CChaosCall::GetAll, CNextbot::GetAll, CChaosWatch::GetAll, CChaosChallenge::GetAll,
                  CChaosPong::GetAll, CChaosLobotomy::GetAll, CChaosStrike::GetAll, CChaosHunt::GetAll,
-                 CChaosGames::GetAll, CChaosAbduction::GetAll})
+                 CChaosGames::GetAll, CChaosAbduction::GetAll, CSpider::GetAll,
+                 CHalfLife::GetAll})
         {
             const SChaosEffect* pMore = getAll(count);
             aTable.insert(aTable.end(), pMore, pMore + count);
@@ -1219,7 +1222,12 @@ static void __fastcall CPed__Render_NightVision_Hook(CPed* This, SKIP_EDX)
 { DrawBody(This, CEntity__Render_ptr[0]); }
 
 static void __fastcall CPed__Render_Hook(CPed* This, SKIP_EDX)
-{ DrawBody(This, CEntity__Render_ptr[1]); }
+{
+    if (!CHalfLife::IsHidden(This))
+    {
+        DrawBody(This, CEntity__Render_ptr[1]);
+    }
+}
 
 // The super punch sends the vehicles flying, in the moment when the hand touches them
 
@@ -1260,6 +1268,7 @@ void CChaosEffects::Init()
     CChaosExtra::Init();
     CChaosSky::Init();
     CNextbot::Init();
+    CHalfLife::Init();
 }
 
 void CChaosEffects::BeginFrame()
@@ -1347,6 +1356,7 @@ void CChaosEffects::ModifyControls()
     {
         return;
     }
+    CHalfLife::ReadControls(pPad);
     if (nControls == CONTROLS_NORMAL && !bHorn)
     {
         return;
@@ -1559,6 +1569,8 @@ void CChaosEffects::DrawScreen()
     CChaosExtra::RestoreVehicles();
     if (!CCutsceneMgr::ms_running && !FrontEndMenuManager.m_bMenuActive)
     {
+        CSpider::DrawScreen();
+        CHalfLife::DrawScreen();
         CChaosSky::Draw();
         CChaosLobotomy::Draw();
         CChaosPong::Draw();

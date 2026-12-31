@@ -84,3 +84,16 @@ PACKET_HANDLER(ePacketType::CHAOS_ACTOR, Packets::Chaos::ChaosActor* pChaosActor
 {
     GetPacketFactory().SendToAll(*pChaosActor, pNetworkPlayer);
 }
+
+// from whoever is chased by it
+PACKET_HANDLER(ePacketType::CHAOS_SPIDER, Packets::Chaos::ChaosSpider* pChaosSpider, CNetworkPlayer* pNetworkPlayer)
+{
+    pChaosSpider->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pChaosSpider, pNetworkPlayer);
+}
+
+PACKET_HANDLER(ePacketType::HALF_ROCKET, Packets::Chaos::HalfRocket* pHalfRocket, CNetworkPlayer* pNetworkPlayer)
+{
+    pHalfRocket->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pHalfRocket, pNetworkPlayer);
+}

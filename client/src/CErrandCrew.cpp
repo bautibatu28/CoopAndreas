@@ -4,6 +4,7 @@
 #include "CChaosTools.h"
 #include "CErrandPlaces.h"
 #include "CErrandVoices.h"
+#include "CMissionHud.h"
 #include "CModLog.h"
 #include "CSceneTools.h"
 
@@ -19,6 +20,9 @@ static constexpr uint32_t CLAIM_MS = 700;
 static constexpr uint32_t BIRTH_MS = 220;
 static constexpr uint32_t WATCH_MS = 250;
 static constexpr uint32_t THIEF_MS = 70000;
+static constexpr uint32_t HAVE_MS = 5000;
+static constexpr uint32_t STILL_MS = 4500;   // whoever doesn't move for that long, and has nobody next to him, isn't well
+static constexpr uint32_t DYING_MS = 1200;
 static constexpr float COME_DISTANCE = 85.0f;
 static constexpr float FAR_AWAY = 170.0f;
 static constexpr float CATCH_DISTANCE = 1.5f;
@@ -49,7 +53,7 @@ static constexpr SKind aKinds[KIND_COUNT] = {
     {{72, 73, 72, 73, 73}, {WEAPON_FLOWERS, WEAPON_FLOWERS, WEAPON_UNARMED}, 80.0f, 10, 60.0f},
     {{71, 253, 71, 253, 71}, {WEAPON_NIGHTSTICK, WEAPON_NIGHTSTICK, WEAPON_NIGHTSTICK}, 120.0f, 20, 0.0f},
     {{96, 97, 154, 96, 97}, {WEAPON_SHOVEL, WEAPON_BASEBALLBAT, WEAPON_SAWNOFF}, 110.0f, 14, 32.0f},
-    {{77, 78, 137, 230, 212}, {WEAPON_UNARMED, WEAPON_UNARMED, WEAPON_UNARMED}, 130.0f, 10, 70.0f},
+    {{77, 78, 137, 230, 212}, {WEAPON_UNARMED, WEAPON_UNARMED, WEAPON_UNARMED}, 130.0f, 10, 130.0f},
 };
 
 struct SMember
@@ -64,6 +68,10 @@ struct SMember
     bool isAngry = false;
     bool isThief = false;
     uint32_t stoleAt = 0;
+    CVector anchor = CVector(0.0f, 0.0f, 0.0f);  // where he has been since `anchoredAt`
+    uint32_t anchoredAt = 0;
+    int pushes = 0;
+    uint32_t emptyAt = 0;  // he has no health, but he hasn't fallen yet
 };
 
 struct SComing
@@ -176,6 +184,20 @@ static bool FindSpot(const SComing& coming, CVector& spot)
     return IsGoodSpot(from, spot, 3.0f);
 }
 
+// he gets up from the ground
+static void Rise(SMember& member)
+{
+    Command<Commands::TASK_PLAY_ANIM_NON_INTERRUPTABLE>(member.handle, "getup_front", "PED", 1000.0f, false, false, false, false, -1);
+    member.orderedAt = GetTickCount() + 600;
+}
+
+static void Face(CPed* pPed, const CVector& place)
+{
+    const CVector way = place - pPed->GetPosition();
+    pPed->m_fCurrentRotation = pPed->m_fAimingRotation = std::atan2(-way.x, way.y);
+    pPed->SetHeading(pPed->m_fCurrentRotation);
+}
+
 static bool Bear(const SComing& coming)
 {
     const int kind = GetKind(coming.place, coming.index);
@@ -210,18 +232,15 @@ static bool Bear(const SComing& coming)
     Command<Commands::SET_CHAR_CANT_BE_DRAGGED_OUT>(member.handle, true);
     if (CPlayerPed* pPlayer = FindNearestPlayer(spot, 100.0f))
     {
-        const CVector way = pPlayer->GetPosition() - spot;
-        pPed->m_fCurrentRotation = pPed->m_fAimingRotation = std::atan2(-way.x, way.y);
-        pPed->SetHeading(pPed->m_fCurrentRotation);
+        Face(pPed, pPlayer->GetPosition());
     }
+    MakeFearless(pPed);
     static constexpr int aRoles[KIND_COUNT] = {ChaosShared::ACTOR_PRIEST, ChaosShared::ACTOR_PRIEST, ChaosShared::ACTOR_HIPPIE, ChaosShared::ACTOR_GUARD,
         ChaosShared::ACTOR_SOY, ChaosShared::ACTOR_DEAD};
     CChaosActors::Cast(pPed, aRoles[kind], kind == KIND_DEAD ? coming.index % 4 : kind == KIND_HELPER ? 1 : 0);
     if (kind == KIND_DEAD)
     {
-        // he gets up from the ground
-        Command<Commands::TASK_PLAY_ANIM_NON_INTERRUPTABLE>(member.handle, "getup_front", "PED", 1000.0f, false, false, false, false, -1);
-        member.orderedAt = GetTickCount() + 600;
+        Rise(member);
     }
     aMembers.push_back(member);
     return true;
@@ -334,7 +353,7 @@ static void Order(SMember& member, CPed* pPed, const Packets::Errand::ErrandStat
         OrderGuard(member, pPed);
         return;
     }
-    CPlayerPed* pTarget = FindNearestPlayer(pPed->GetPosition(), member.isAngry ? 90.0f : aKinds[member.kind].sight);
+    CPlayerPed* pTarget = FindNearestPlayer(pPed->GetPosition(), member.isAngry ? 130.0f : aKinds[member.kind].sight);
     if (!pTarget)
     {
         return;
@@ -385,6 +404,96 @@ static void Fry(SMember& member, CPed* pPed)
     }
 }
 
+// Behind a wall, or with something else in his head
+
+static void Anchor(SMember& member, const CVector& position)
+{
+    member.anchor = position;
+    member.anchoredAt = GetTickCount();
+}
+
+// under the ground and out again, next to somebody
+static bool ComeCloser(SMember& member, CPed* pPed, CPlayerPed* pTarget)
+{
+    const CVector from = SceneTools::FindFloor(pTarget->GetPosition() - CVector(0.0f, 0.0f, 1.0f));
+    for (int i = 0; i < 8; i++)
+    {
+        const float angle = GetRandom(0.0f, 6.28f);
+        const float distance = GetRandom(7.0f, 14.0f);
+        CVector spot = from + CVector(std::cos(angle) * distance, std::sin(angle) * distance, 0.0f);
+        if (IsGoodSpot(from, spot, 3.0f))
+        {
+            pPed->Teleport(spot + CVector(0.0f, 0.0f, 1.0f), false);
+            Face(pPed, pTarget->GetPosition());
+            pPed->UpdateRwMatrix();
+            Rise(member);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ProcessStill(SMember& member, CPed* pPed)
+{
+    const CVector position = pPed->GetPosition();
+    CPlayerPed* pTarget = FindNearestPlayer(position, 130.0f);
+    if (!member.isAngry || member.isThief || member.kind == KIND_HIPPIE || !pTarget)
+    {
+        Anchor(member, position);
+        return;
+    }
+    CVector way = pTarget->GetPosition() - position;
+    const bool isNextToHim = way.Magnitude() < 3.0f && std::abs(way.z) < 1.6f;
+    if (member.anchoredAt == 0 || isNextToHim || GetDistance(position, member.anchor) > 1.5f)
+    {
+        Anchor(member, position);
+        member.pushes = isNextToHim ? 0 : member.pushes;
+        return;
+    }
+    if (GetTickCount() - member.anchoredAt < STILL_MS)
+    {
+        return;
+    }
+    Anchor(member, position);
+    member.pushes++;
+    CTask* pTask = pPed->m_pIntelligence->m_TaskMgr.GetActiveTask();
+    CModLog::Note("milanesas: quieto %d, tarea %d, vez %d", member.kind, pTask ? static_cast<int>(pTask->GetTaskType()) : -1, member.pushes);
+    Command<Commands::CLEAR_CHAR_TASKS>(member.handle);
+    if (member.pushes >= 2 && member.kind == KIND_DEAD && ComeCloser(member, pPed, pTarget))
+    {
+        Anchor(member, pPed->GetPosition());
+        member.pushes = 0;
+        return;
+    }
+    Attack(member, pTarget);
+    member.orderedAt = GetTickCount();
+}
+
+// The game can forget that somebody has to fall. True - he has been waited for long enough
+static bool ProcessEmpty(SMember& member, const CPed* pPed)
+{
+    const uint32_t now = GetTickCount();
+    if (pPed->m_fHealth >= 1.0f)
+    {
+        member.emptyAt = 0;
+        return false;
+    }
+    if (member.emptyAt == 0)
+    {
+        member.emptyAt = std::max<uint32_t>(now, 1);
+    }
+    else if (now - member.emptyAt > DYING_MS * 2)
+    {
+        return true;
+    }
+    else if (now - member.emptyAt > DYING_MS)
+    {
+        Command<Commands::CLEAR_CHAR_TASKS_IMMEDIATELY>(member.handle);
+        Command<Commands::TASK_DIE>(member.handle);
+    }
+    return false;
+}
+
 // false - he isn't there any more, and it has already been told
 static bool Watch(SMember& member, const Packets::Errand::ErrandState& state)
 {
@@ -405,6 +514,20 @@ static bool Watch(SMember& member, const Packets::Errand::ErrandState& state)
             DropBag(member, pPed);
         }
         pPed->m_nCreatedBy = 1;  // the game can take him away now
+        if (isCounted)
+        {
+            Tell(EVENT_KILLED, member.place, 1);
+        }
+        return false;
+    }
+    if (ProcessEmpty(member, pPed))
+    {
+        CModLog::Note("milanesas: no se caia, tipo %d", member.kind);
+        if (member.isThief)
+        {
+            DropBag(member, nullptr);
+        }
+        Command<Commands::DELETE_CHAR>(member.handle);
         if (isCounted)
         {
             Tell(EVENT_KILLED, member.place, 1);
@@ -449,7 +572,11 @@ static bool Watch(SMember& member, const Packets::Errand::ErrandState& state)
             Steal(member, pPed, pNearest);
         }
     }
-    Order(member, pPed, state);
+    if (member.emptyAt == 0)
+    {
+        ProcessStill(member, pPed);
+        Order(member, pPed, state);
+    }
     return true;
 }
 
@@ -481,6 +608,24 @@ static bool IsOpen(const Packets::Errand::ErrandState& state, int place)
     return place == SITE_FIGHT ? state.stage == STAGE_FIGHT : state.stage == STAGE_DELIVER && !(state.done & 1 << place);
 }
 
+// The server counts them, and waits until all of them have been killed
+static void TellWhatIHave(const Packets::Errand::ErrandState& state)
+{
+    static uint32_t nToldAt = 0;
+    if (GetTickCount() - nToldAt < HAVE_MS)
+    {
+        return;
+    }
+    nToldAt = GetTickCount();
+    for (int place = 0; place < PLACE_COUNT; place++)
+    {
+        if (state.aPlaces[place].alive > 0 && IsOpen(state, place))
+        {
+            Tell(EVENT_HAVE, place, CErrandCrew::GetOwnCount(place));
+        }
+    }
+}
+
 void CErrandCrew::Process(const Packets::Errand::ErrandState& state, bool mayCome)
 {
     const uint32_t now = GetTickCount();
@@ -510,6 +655,7 @@ void CErrandCrew::Process(const Packets::Errand::ErrandState& state, bool mayCom
             i = Watch(aMembers[i], state) ? i + 1 : (aMembers.erase(aMembers.begin() + i), i);
         }
     }
+    TellWhatIHave(state);
 
     CPlayerPed* pPlayer = GetPlayer();
     if (!pPlayer)
@@ -584,12 +730,19 @@ float CErrandCrew::ChangeDamage(const CPed* pPed, float amount, int weapon)
     }
     if (weapon <= WEAPON_CANE)
     {
-        return amount * 0.55f;
+        return amount * 0.5f;
     }
+    // the bullets go through them: it takes more than a magazine for each one of them. They have to be fried
+    static constexpr float BULLET = 0.09f;
+    static constexpr float MAX_BULLET = 3.5f;
     static constexpr int EXPLOSION = 51;
     const bool isExplosion = weapon == WEAPON_GRENADE || weapon == WEAPON_RLAUNCHER || weapon == WEAPON_RLAUNCHER_HS || weapon == WEAPON_SATCHEL_CHARGE ||
                              weapon == EXPLOSION;
-    return weapon > EXPLOSION ? amount : amount * (isExplosion ? 0.7f : 0.3f);
+    if (weapon > EXPLOSION)
+    {
+        return amount;
+    }
+    return isExplosion ? amount * 0.5f : std::min(amount * BULLET, MAX_BULLET);
 }
 
 void CErrandCrew::Reset(bool isTold)
@@ -618,4 +771,31 @@ void CErrandCrew::Forget()
     }
     aMembers.clear();
     aComing.clear();
+}
+
+void CErrandCrew::DrawMarks()
+{
+    struct SRole
+    {
+        int actor;
+        float distance;  // the ones who haven't seen them yet aren't marked
+    };
+    static constexpr SRole aRoles[] = {{ChaosShared::ACTOR_DEAD, 90.0f}, {ChaosShared::ACTOR_PRIEST, 60.0f}, {ChaosShared::ACTOR_SOY, 38.0f},
+        {ChaosShared::ACTOR_HIPPIE, 60.0f}, {ChaosShared::ACTOR_THIEF, 200.0f}};
+    CPlayerPed* pPlayer = GetPlayer();
+    if (!pPlayer)
+    {
+        return;
+    }
+    int id = 1;  // 0 is of the mountain
+    for (const SRole& role : aRoles)
+    {
+        for (CPed* pPed : CChaosActors::FindAll(role.actor))
+        {
+            if (id < 20 && GetDistance(pPed->GetPosition(), pPlayer->GetPosition()) < role.distance)
+            {
+                MissionHud::MarkEnemy(id++, pPed);
+            }
+        }
+    }
 }

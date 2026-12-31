@@ -1,12 +1,14 @@
 #include "stdafx.h"
 #include "CMountain.h"
 #include "C3dShapes.h"
+#include "CBeastFight.h"
 #include "CChaosActors.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
 #include "CChaosTools.h"
 #include "CCustomSkins.h"
 #include "CLocalPeds.h"
+#include "CMissionHud.h"
 #include "CModLog.h"
 #include "CSceneTools.h"
 #include "CServerTime.h"
@@ -155,8 +157,7 @@ static bool IsStep(int step)  // only the first time
 static void GivePrize()
 {
     CWallet::Add(PRIZE);
-    CSound::Play(SOUND_COIN);
-    CChaosHud::Announce(L"+" + CWallet::GetText(PRIZE));
+    MissionHud::Passed(PRIZE);
 }
 
 static void GiveStew(CPlayerPed* pPlayer)
@@ -168,7 +169,7 @@ static void GiveStew(CPlayerPed* pPlayer)
         pPlayer->m_fHealth = pPlayer->m_fMaxHealth;
     }
     CSound::Play(SOUND_GOOD);
-    CChaosHud::Announce(L"El guiso te hizo bien: ten\u00E9s m\u00E1s vida para siempre");
+    MissionHud::Help(L"El guiso te hizo bien: ten\u00E9s m\u00E1s vida para siempre.");
     nCallAt = GetTickCount() + CALL_AFTER_MS;
 }
 
@@ -370,17 +371,20 @@ static uint32_t nAllowedAt = 0;
 static CPed* GetOwnBeast()
 { return nBeast != 0 ? CPools::GetPed(nBeast) : nullptr; }
 
-float CMountain::LimitDamage(const CPed* pPed, float amount)
+float CMountain::LimitDamage(const CPed* pPed, float amount, const CEntity* pDamager)
 {
-    static constexpr float SHORTEST_FIGHT = 100.0f;  // s, from the full health to nothing
-    static constexpr float AT_ONCE = 0.05f;          // of the full health
+    static constexpr float SHORTEST_FIGHT = 200.0f;  // s, from the full health to nothing, for one player
+    static constexpr float FOR_EACH = 0.1f;          // the more they are the sooner it ends, but not as much as they think
+    static constexpr float AT_ONCE = 0.03f;          // of the full health
     if (nBeast == 0 || !pPed || pPed != GetOwnBeast())
     {
         return amount;
     }
     const uint32_t now = GetTickCount();
-    fAllowed = std::min(fAllowed + pPed->m_fMaxHealth * (now - nAllowedAt) / 1000.0f / SHORTEST_FIGHT, pPed->m_fMaxHealth * AT_ONCE);
+    const float shortest = SHORTEST_FIGHT / (1.0f + FOR_EACH * (std::max<int>(static_cast<int>(GetPlayers().size()), 1) - 1));
+    fAllowed = std::min(fAllowed + pPed->m_fMaxHealth * (now - nAllowedAt) / 1000.0f / shortest, pPed->m_fMaxHealth * AT_ONCE);
     nAllowedAt = now;
+    amount = CBeastFight::ChangeDamage(pPed, amount, pDamager);
     amount = std::clamp(amount, 0.0f, fAllowed);
     fAllowed -= amount;
     return amount;
@@ -474,6 +478,7 @@ static void Bear(const CVector& spot)
     Command<Commands::SET_CHAR_SUFFERS_CRITICAL_HITS>(nBeast, false);
     Command<Commands::SET_CHAR_CANT_BE_DRAGGED_OUT>(nBeast, true);
     Command<Commands::SET_CHAR_ONLY_DAMAGED_BY_PLAYER>(nBeast, true);
+    MakeFearless(pPed);
     CChaosActors::Cast(pPed, ChaosShared::ACTOR_BEAST);
     nAloneAt = nOrderedAt = GetTickCount();
     CModLog::Write("Montana: esta en el lugar %d", state.spot);
@@ -512,7 +517,7 @@ static void ProcessOwnBeast(CPlayerPed* pPlayer)
         Tell(EVENT_BEATEN, floor, heading);
         return;
     }
-    if (HandOver())
+    if (HandOver() || CBeastFight::Order(pBeast, nBeast))
     {
         return;
     }
@@ -599,14 +604,17 @@ static void ProcessBeast(CPlayerPed* pPlayer)
     const CVector ahead(-std::sin(pBeast->m_fCurrentRotation), std::cos(pBeast->m_fCurrentRotation), 0.0f);
     const bool isInFront = way.x * ahead.x + way.y * ahead.y > 0.2f * distance;
     CVehicle* pVehicle = IsInVehicle(pPlayer) ? GetDrivenVehicle(pPlayer) : nullptr;
-    if (now - nHitAt < 2600 || std::abs(way.z) > 2.0f || !isInFront || distance > (pVehicle ? 4.0f : 2.1f) || (IsInVehicle(pPlayer) && !pVehicle))
+    const float fury = CBeastFight::GetFury();
+    const bool isCharging = CBeastFight::IsCharging();
+    if (now - nHitAt < (isCharging ? 1200 : static_cast<uint32_t>(2600.0f / fury)) || std::abs(way.z) > 2.0f || !isInFront || distance > (pVehicle ? 4.0f : 2.1f) || (IsInVehicle(pPlayer) && !pVehicle))
     {
         return;
     }
     nHitAt = now;
     play(FILE_BEAST_HIT, 2500);
     CSound::Play(SOUND_IMPACT);
-    const CVector push(way.x / std::max(distance, 0.5f) * 0.28f, way.y / std::max(distance, 0.5f) * 0.28f, 0.16f);
+    const float force = isCharging ? 0.42f : 0.28f;
+    const CVector push(way.x / std::max(distance, 0.5f) * force, way.y / std::max(distance, 0.5f) * force, isCharging ? 0.2f : 0.16f);
     if (pVehicle)
     {
         pVehicle->m_vecMoveSpeed += push * 0.9f;
@@ -615,7 +623,7 @@ static void ProcessBeast(CPlayerPed* pPlayer)
     }
     ProtectFromFall(2500);
     const int handle = CPools::GetPedRef(pPlayer);
-    Command<Commands::DAMAGE_CHAR>(handle, static_cast<int>(std::max(pPlayer->m_fMaxHealth * 0.24f, 20.0f)), true);
+    Command<Commands::DAMAGE_CHAR>(handle, static_cast<int>(std::max(pPlayer->m_fMaxHealth * (isCharging ? 0.34f : 0.24f) * fury, 20.0f)), true);
     if (pPlayer->m_fHealth > 0.0f)
     {
         Command<Commands::TASK_FALL_AND_GET_UP>(handle, false, 1200);
@@ -717,7 +725,7 @@ static void ProcessHouse(CPlayerPed* pPlayer)
             if (now - nHintAt > 12000)
             {
                 nHintAt = now;
-                CChaosHud::Announce(L"Se escucha a alguien adentro... Esperen a los dem\u00E1s, esto pasa una sola vez");
+                MissionHud::Tell(L"Se escucha a alguien adentro... Esper\u00E1 a los ~b~dem\u00E1s~w~, esto pasa una sola vez.");
             }
             return;
         }
@@ -735,7 +743,7 @@ static void ProcessHouse(CPlayerPed* pPlayer)
         nAteAt = now;
         pPlayer->m_fHealth = pPlayer->m_fMaxHealth;
         CSound::Play(SOUND_GOOD);
-        CChaosHud::Announce(L"Todav\u00EDa quedaba guiso");
+        MissionHud::Help(L"Todav\u00EDa quedaba guiso.");
     }
 }
 
@@ -779,7 +787,7 @@ static void ProcessCall(CPlayerPed* pPlayer)
     nTalkAt = now;
     CSound::Play(SOUND_RING);
     const std::wstring who = CChaosFiles::GetWords(FILE_TOLD_YOU, "quien");
-    CChaosHud::Announce(who.empty() ? L"Te llaman por tel\u00E9fono" : L"Te llama " + who);
+    MissionHud::Help(who.empty() ? L"Te llaman por tel\u00E9fono." : L"Te llama " + who + L".");
     if (!IsInVehicle(pPlayer) && !IsSwimming(pPlayer))
     {
         Command<Commands::TASK_USE_MOBILE_PHONE>(CPools::GetPedRef(pPlayer), true);
@@ -832,6 +840,7 @@ void CMountain::Reset()
 {
     EndScene();
     SendAway(false);
+    CBeastFight::Reset();
     StopSmoke();
     state = Packets::Story::StoryState();
     bKnown = false;
@@ -842,6 +851,7 @@ void CMountain::Reset()
 void CMountain::HandleRestart()
 {
     nBeast = 0;
+    CBeastFight::Forget();
     nSmoke = -1;
     bHasFloor = false;
     if (IsMine())
@@ -873,6 +883,7 @@ void CMountain::Process()
     }
     ProcessCall(pPlayer);
     ProcessHouse(pPlayer);
+    CBeastFight::Process(pPlayer, state.stage == STAGE_BEAST ? CChaosActors::Find(ChaosShared::ACTOR_BEAST) : nullptr);
     if (state.stage != STAGE_BEAST)
     {
         ProcessBeast(pPlayer);  // it stops the sounds

@@ -1,11 +1,14 @@
 #include "stdafx.h"
 #include "CVenues.h"
+#include "CChaosActors.h"
+#include "CCustomSkins.h"
 #include "CModLog.h"
 #include "CScriptGuard.h"
 #include <CBuilding.h>
 #include <CTxdStore.h>
 #include <array>
 #include <functional>
+#include <list>
 #include <map>
 #include <sstream>
 
@@ -84,6 +87,8 @@ struct SZone  // an interior
     SDictionary dictionary;
     std::map<int, SChange> changes;
     std::vector<SPiece> pieces;
+    std::map<int, std::string> sellers;  // the model of the game -> somebody from CoopAndreas\skins
+    std::string music;  // a folder of CoopAndreas
     bool isIn = false;
 };
 
@@ -115,6 +120,8 @@ static std::vector<SOwnModel> aModels;
 static std::vector<SShown> aShown;
 static std::map<std::string, std::string> aTexts;
 static std::map<std::string, std::string> aOptions;
+static std::vector<std::string> aSilenced;  // audio zones of the game
+static std::vector<std::pair<std::string, std::string>> aRenamed;  // in all the texts
 static uintptr_t CRenderer__RenderEverythingBarRoads_ptr;
 
 static std::wstring GetFolder(const wchar_t* name)
@@ -249,6 +256,39 @@ static void ReadLine(const std::string& line)
             }
         }
     }
+    else if (what == "zvendedor")
+    {
+        std::string skin;
+        if (text >> model && std::getline(text >> std::ws, skin) && !aZones.empty())
+        {
+            aZones.back().sellers[model] = skin;
+        }
+    }
+    else if (what == "zmusica")
+    {
+        std::string folder;
+        if (text >> folder && IsFileName(folder) && !aZones.empty())
+        {
+            aZones.back().music = folder;
+        }
+    }
+    else if (what == "silencio")
+    {
+        std::string zone;
+        if (text >> zone && zone.size() < 8)
+        {
+            aSilenced.push_back(zone);
+        }
+    }
+    else if (what == "renombrar")
+    {
+        std::string from;
+        std::string to;
+        if (text >> from && std::getline(text >> std::ws, to) && from.size() > 3)
+        {
+            aRenamed.emplace_back(from, to);
+        }
+    }
     else if (what == "opcion")
     {
         std::string key;
@@ -313,6 +353,34 @@ std::string CVenues::GetOption(const std::string& key)
 
 bool CVenues::IsIn(int area)
 { return std::any_of(aZones.begin(), aZones.end(), [area](const SZone& zone) { return zone.isIn && zone.area == area; }); }
+
+std::string CVenues::GetMusic(bool& isIn)
+{
+    std::string name;
+    for (const SZone& zone : aZones)
+    {
+        if (!zone.music.empty() && (name.empty() || zone.isIn))
+        {
+            name = zone.music;
+            isIn = zone.isIn;
+        }
+    }
+    return name;
+}
+
+void CVenues::SilenceGame(bool isSilent)
+{
+    static bool bWasSilent = false;
+    if (!isSilent && !bWasSilent)
+    {
+        return;
+    }
+    bWasSilent = isSilent;
+    for (const std::string& zone : aSilenced)
+    {
+        plugin::Call<0x508320, const char*, bool>(zone.c_str(), !isSilent);  // CAudioZones::SwitchAudioZone
+    }
+}
 
 // The textures and the pieces
 
@@ -636,6 +704,59 @@ static void TakeBack(SZone& zone)
 static const CVector& GetViewer()
 { return TheCamera.GetPosition(); }
 
+// Two shops can use the same file
+static bool LoadZoneDictionary(SZone& zone)
+{
+    if (!zone.dictionary.isTried)
+    {
+        const auto isLoaded = [&](const SZone& other) { return other.dictionary.isTried && other.dictionary.file == zone.dictionary.file; };
+        const auto it = std::find_if(aZones.begin(), aZones.end(), isLoaded);
+        if (it != aZones.end())
+        {
+            zone.dictionary = it->dictionary;
+        }
+    }
+    return LoadDictionary(zone.dictionary, GetFolder(L"locales") + GetWide(zone.dictionary.file));
+}
+
+static int FindSkin(const std::string& name)
+{
+    for (int i = 0; i < CCustomSkins::GetCount(); i++)
+    {
+        if (_wcsicmp(CCustomSkins::GetName(i).c_str(), GetWide(name).c_str()) == 0)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Each one sees him with that skin on his own computer, nothing is sent
+static void DressSellers()
+{
+    static constexpr uint32_t PAUSE_MS = 300;
+    static uint32_t nDressedAt = 0;
+    const auto it = std::find_if(aZones.begin(), aZones.end(), [](const SZone& zone) { return zone.isIn && !zone.sellers.empty(); });
+    if (it == aZones.end() || GetTickCount() - nDressedAt < PAUSE_MS || !CPools::ms_pPedPool)
+    {
+        return;
+    }
+    nDressedAt = GetTickCount();
+    for (int i = 0; i < CPools::ms_pPedPool->m_nSize; i++)
+    {
+        CPed* pPed = CPools::ms_pPedPool->GetAt(i);
+        if (!pPed || pPed->IsPlayer() || !pPed->m_matrix || !pPed->m_pIntelligence || (pPed->GetPosition() - it->centre).Magnitude() > it->radius)
+        {
+            continue;
+        }
+        const auto seller = it->sellers.find(pPed->m_nModelIndex);
+        if (seller != it->sellers.end())
+        {
+            CChaosActors::Dress(pPed, FindSkin(seller->second));
+        }
+    }
+}
+
 static void ProcessZones()
 {
     for (SZone& zone : aZones)
@@ -648,7 +769,7 @@ static void ProcessZones()
             TakeBack(zone);
         }
         zone.isIn = isIn;
-        if (isIn && LoadDictionary(zone.dictionary, GetFolder(L"locales") + GetWide(zone.dictionary.file)))
+        if (isIn && LoadZoneDictionary(zone))
         {
             ApplyChanges(zone.changes, zone.dictionary);
         }
@@ -871,6 +992,19 @@ int CVenues::LoadModel(const wchar_t* folder, const wchar_t* name)
                : -1;
 }
 
+RwTexture* CVenues::LoadPicture(const wchar_t* folder, const wchar_t* file, const char* name)
+{
+    static std::map<std::wstring, SDictionary> aPictures;
+    const std::wstring path = GetFolder(folder) + file + L".txd";
+    SDictionary& dictionary = aPictures[path];
+    if (dictionary.file.empty())
+    {
+        dictionary.file = std::string(file, file + wcslen(file));
+    }
+    RwTexDictionary* pTextures = LoadDictionary(dictionary, path) ? GetDictionary(dictionary.slot) : nullptr;
+    return pTextures ? RwTexDictionaryFindNamedTexture(pTextures, name) : nullptr;
+}
+
 void CVenues::ShowModel(int model, const CMatrix& matrix, float light, bool isInSky)
 {
     if (model >= 0 && model < static_cast<int>(aModels.size()) && aModels[model].piece.pClump)
@@ -907,6 +1041,33 @@ static uint32_t GetTextHash(const std::string& key)
     return hash;
 }
 
+// The old name of a shop, wherever it is written
+static void Rename(std::vector<SText>& aKeys)
+{
+    static std::list<std::string> aOwn;  // the game keeps the pointers
+    int count = 0;
+    for (SText& key : aKeys)
+    {
+        for (const auto& [from, to] : aRenamed)
+        {
+            const char* pFound = key.pText ? strstr(key.pText, from.c_str()) : nullptr;
+            if (!pFound)
+            {
+                continue;
+            }
+            std::string text(key.pText);
+            for (size_t place = text.find(from); place != std::string::npos; place = text.find(from, place + to.size()))
+            {
+                text.replace(place, from.size(), to);
+            }
+            aOwn.push_back(text);
+            key.pText = aOwn.back().data();
+            count++;
+        }
+    }
+    CModLog::Write("Locales propios: %d textos con otro nombre", count);
+}
+
 static void ChangeTexts()
 {
     static uint32_t nCheckedAt = 0;
@@ -931,6 +1092,10 @@ static void ChangeTexts()
         {
             aNew.insert(it, {value.data(), hash});
         }
+    }
+    if (!aRenamed.empty())
+    {
+        Rename(aNew);
     }
     // the game frees it when it changes the language, so it has to be from its own memory
     SText* aOwn = static_cast<SText*>(plugin::CallAndReturn<void*, 0x82119A, size_t>(aNew.size() * sizeof(SText)));
@@ -963,8 +1128,9 @@ void CVenues::Init()
 void CVenues::Process()
 {
     aShown.clear();
-    if (!aTexts.empty())
+    if (!aTexts.empty() || !aRenamed.empty())
     {
         ChangeTexts();
     }
+    CScriptGuard::Draw("los vendedores", DressSellers);
 }

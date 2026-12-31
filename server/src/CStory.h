@@ -12,6 +12,7 @@ class CStory
 public:
     static void SendTo(CNetworkPlayer* pNetworkPlayer);
     static void Handle(const Packets::Story::StoryEvent& packet, CNetworkPlayer* pNetworkPlayer);
+    static void HandleAct(Packets::Story::StoryAct& packet, CNetworkPlayer* pNetworkPlayer);
     static void HandlePlayerDisconnected(CNetworkPlayer* pNetworkPlayer);
     static std::filesystem::path GetPath(const char* name);  // next to the server
 };

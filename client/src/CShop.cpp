@@ -88,6 +88,7 @@ static constexpr float SKILL_MAX = 1000.0f;
 static constexpr float SKILL_STEP = 100.0f;
 static constexpr int SKILL_PRICE = 500;  // of the first tenth, each one costs that much more
 static constexpr uint32_t ARMOUR_PAUSE_MS = 20000;
+static constexpr int PRICE_PERCENT = 150;  // of all the prices of these tables
 
 static uint32_t nArmourAt = 0;
 
@@ -100,8 +101,11 @@ static std::string GetPlain(const std::wstring& text)
 static int GetTenth(eStats stat)
 { return std::clamp(static_cast<int>((CStats::GetStatValue(stat) + 0.5f) / SKILL_STEP), 0, 10); }
 
+static int GetPrice(int price)
+{ return (price * PRICE_PERCENT / 100 + 25) / 50 * 50; }
+
 static int GetSkillPrice(eStats stat)
-{ return SKILL_PRICE * (GetTenth(stat) + 1); }
+{ return GetPrice(SKILL_PRICE * (GetTenth(stat) + 1)); }
 
 static CShop::SItem MakeItem(const std::wstring& name, int price, int icon, float hue)
 {
@@ -123,14 +127,14 @@ std::vector<CShop::SItem> CShop::GetItems(int section)
         const SWeaponForSale* pEnd = section == SECTION_WEAPONS ? std::end(aWeapons) : std::end(aHeavy);
         for (const SWeaponForSale* p = pBegin; p != pEnd; p++)
         {
-            aItems.push_back(MakeItem(p->name, p->price, ICON_CHAOS_DEADLY, 0.02f + 0.045f * (p - pBegin)));
+            aItems.push_back(MakeItem(p->name, GetPrice(p->price), ICON_CHAOS_DEADLY, 0.02f + 0.045f * (p - pBegin)));
         }
     }
     else if (section == SECTION_PROTECTION)
     {
         for (const SProtection& item : aProtection)
         {
-            aItems.push_back(MakeItem(item.name, item.price, ICON_CHAOS_GOOD, 0.36f + 0.09f * aItems.size()));
+            aItems.push_back(MakeItem(item.name, GetPrice(item.price), ICON_CHAOS_GOOD, 0.36f + 0.09f * aItems.size()));
         }
     }
     else
@@ -188,9 +192,9 @@ static void BuyWeapon(CPlayerPed* pPed, const SWeaponForSale& item)
             return;
         }
     }
-    if (PayFor(item.name, item.price) && !GiveWeapon(pPed, weapon, ammo))
+    if (PayFor(item.name, GetPrice(item.price)) && !GiveWeapon(pPed, weapon, ammo))
     {
-        CWallet::Add(item.price);
+        CWallet::Add(GetPrice(item.price));
         Say("Ahora no hay, te devolv\xC3\xAD la plata");
     }
 }
@@ -209,7 +213,7 @@ static void BuyProtection(CPlayerPed* pPed, int index)
         {
             Say("El pr\xC3\xB3ximo chaleco en " + std::to_string((ARMOUR_PAUSE_MS - passed) / 1000 + 1) + " segundos");
         }
-        else if (PayFor(item.name, item.price))
+        else if (PayFor(item.name, GetPrice(item.price)))
         {
             nArmourAt = std::max<uint32_t>(GetTickCount(), 1);
             pPed->m_fArmour = 100.0f;
@@ -222,7 +226,7 @@ static void BuyProtection(CPlayerPed* pPed, int index)
         {
             Say("Ya ten\xC3\xA9s la vida llena");
         }
-        else if (PayFor(item.name, item.price))
+        else if (PayFor(item.name, GetPrice(item.price)))
         {
             pPed->m_fHealth = pPed->m_fMaxHealth;
         }
@@ -233,7 +237,7 @@ static void BuyProtection(CPlayerPed* pPed, int index)
     {
         Say("No te busca nadie");
     }
-    else if (PayFor(item.name, item.price))
+    else if (PayFor(item.name, GetPrice(item.price)))
     {
         CChaosActions::SetWanted(0);
         Command<Commands::CLEAR_WANTED_LEVEL>(0);

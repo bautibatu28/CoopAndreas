@@ -146,13 +146,20 @@ static void Speak(SActor& actor, CPed* pPed)
     CChaosActors::PlaceSound(actor.clip, pPed->GetPosition(), VOICE_DISTANCE, 1.0f);
 }
 
-static void Dress(const SActor& actor, CPed* pPed)
+static void DressActor(const SActor& actor, CPed* pPed)
 {
     static constexpr const wchar_t* aDead[] = {L"muerto1", L"muerto2", L"muerto3", L"muerto4"};
+    static constexpr const wchar_t* aCult[] = {L"secta1", L"secta2", L"secta3", L"secta4"};
     const int skin = actor.actor == ACTOR_BEAST   ? CCustomSkins::FindHidden(L"bigfoot")
                      : actor.actor == ACTOR_DEAD  ? CCustomSkins::FindHidden(aDead[actor.variant % std::size(aDead)])
+                     : actor.actor == ACTOR_CULT  ? CCustomSkins::FindHidden(aCult[actor.variant % std::size(aCult)])
                      : actor.actor == ACTOR_ALIEN ? CCustomSkins::GetAlien(actor.variant)
                                                   : -1;
+    CChaosActors::Dress(pPed, skin);
+}
+
+void CChaosActors::Dress(CPed* pPed, int skin)
+{
     if (skin < 0 || CCustomSkins::HasFailed(skin) || pPed->m_nModelIndex == CCustomSkins::GetModel(skin) || !pPed->m_pRwObject ||
         IsInVehicle(pPed) || !CCustomSkins::Load(skin))
     {
@@ -229,7 +236,7 @@ void CChaosActors::Process()
             }
             else
             {
-                Dress(actor, pPed);
+                DressActor(actor, pPed);
             }
         }
         i++;

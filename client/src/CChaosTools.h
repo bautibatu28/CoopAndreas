@@ -25,6 +25,7 @@ void Teleport(CPlayerPed* pPed, const CVector& position);
 // nobody would survive most of the effects otherwise
 void ProtectFromFall(uint32_t durationMs);
 void SetInvincible(bool isInvincible);
+void ProtectFromBlasts(uint32_t durationMs);  // and from falling
 void ProcessProofs();
 
 // this one and the others, only the ones who are alive, in the same order for everybody
@@ -68,6 +69,9 @@ void Launch(CVehicle* pVehicle, float speed);
 bool CanCreateVehicle();
 CVehicle* CreateVehicle(int model, const CVector& position, float heading);
 bool GiveWeapon(CPed* pPed, int weapon, int ammo);
+// Anybody from the street puts his hands up when somebody aims at him, and stays looking at the dead, whatever he has been told to
+// do. This one only does what he is told to
+void MakeFearless(CPed* pPed);
 void Explode(const CVector& position);
 void ExplodeRocket(const CVector& position);  // a bigger one
 CVector GetGround(CVector position);  // the same place if there is nothing below

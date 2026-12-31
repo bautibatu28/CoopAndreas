@@ -255,6 +255,7 @@ static void ProcessGirls()
         if (CPed* pPed = CreatePerson(aModels[rand() % std::size(aModels)], true, 11.0f, 20.0f))
         {
             GiveWeapon(pPed, aToys[rand() % std::size(aToys)], 1);
+            MakeFearless(pPed);
             aGirls.push_back(CPools::GetPedRef(pPed));
             nGirlsOrderedAt = 0;
         }
