@@ -20,6 +20,30 @@ struct SCarried
 static Weapons aMine{};
 static std::vector<SCarried> aOthers;
 
+// Whoever doesn't like them doesn't see them, neither his own ones nor the ones of the others. The others go on seeing them
+
+enum eSeen
+{
+    SEEN_NONE,
+    SEEN_WAIST,  // all but the ones on the back
+    SEEN_ALL,
+    SEEN_UNREAD = -1,
+};
+
+static constexpr const char* SEEN_FILE = "CoopAndreas_armas.txt";
+static int nSeen = SEEN_UNREAD;
+
+static int GetSeen()
+{
+    if (nSeen == SEEN_UNREAD)
+    {
+        std::ifstream file(CModLog::GetGameDir() + SEEN_FILE);
+        int seen = SEEN_ALL;
+        nSeen = file >> seen && seen >= SEEN_NONE && seen <= SEEN_ALL ? seen : SEEN_ALL;
+    }
+    return nSeen;
+}
+
 // Where each thing hangs. The offset and the turns, in degrees, are the ones of the bone
 
 struct SHanger
@@ -190,7 +214,7 @@ static void DrawOn(CPlayerPed* pPed, const Weapons& aWeapons)
     plugin::CallVirtualMethodAndReturn<bool, 19, CEntity*>(pPed);  // SetupLighting
 
     // there is a bag on his back
-    const bool isBackFree = inHand != WEAPON_PARACHUTE && !(pPed->m_pIntelligence && pPed->m_pIntelligence->GetTaskJetPack());
+    const bool isBackFree = GetSeen() == SEEN_ALL && inHand != WEAPON_PARACHUTE && !(pPed->m_pIntelligence && pPed->m_pIntelligence->GetTaskJetPack());
     int used = 0;
     for (int slot : {SLOT_RIFLES, SLOT_HEAVY, SLOT_SHOTGUNS, SLOT_SNIPERS})
     {
@@ -257,7 +281,7 @@ static bool CanBeSeen(CPlayerPed* pPed)
 
 static void DrawEverybody()
 {
-    if (CCutsceneMgr::ms_running)
+    if (CCutsceneMgr::ms_running || GetSeen() == SEEN_NONE)
     {
         return;
     }
@@ -345,4 +369,29 @@ void CBodyGuns::HandlePacket(const Packets::Emotes::PlayerWeapons& packet)
         it = aOthers.end() - 1;
     }
     std::copy(std::begin(packet.weapons), std::end(packet.weapons), it->aWeapons.begin());
+}
+
+bool CBodyGuns::HandleChatMessage(const std::wstring& text)
+{
+    const bool isOnlyBack = _wcsicmp(text.c_str(), L"/armas espalda") == 0;
+    if (!isOnlyBack && _wcsicmp(text.c_str(), L"/armas") != 0)
+    {
+        return false;
+    }
+    if (isOnlyBack)
+    {
+        nSeen = GetSeen() == SEEN_WAIST ? SEEN_ALL : SEEN_WAIST;
+    }
+    else
+    {
+        nSeen = GetSeen() == SEEN_NONE ? SEEN_ALL : SEEN_NONE;
+    }
+    std::ofstream(CModLog::GetGameDir() + SEEN_FILE, std::ios::trunc) << nSeen << '\n';
+    static constexpr const char* aAnswers[] = {
+        "{63c7e8}[Armas] {ffffff}No se ven en el cuerpo. /armas para volver a verlas",
+        "{63c7e8}[Armas] {ffffff}Se ven solo las de la cintura. /armas espalda para verlas todas",
+        "{63c7e8}[Armas] {ffffff}Se ven todas. /armas las saca, /armas espalda saca solo las de la espalda",
+    };
+    CChat::AddMessage(aAnswers[nSeen]);
+    return true;
 }

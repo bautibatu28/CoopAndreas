@@ -3,6 +3,7 @@
 #include "../CBlackScreen.h"
 #include "../CFirstPerson.h"
 #include "../CSkyLook.h"
+#include "../CBodyGuns.h"
 #include "../CErrand.h"
 #include "../CSoundWatch.h"
 #include <CAutoCoop.h>
@@ -549,7 +550,8 @@ void CChat::WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             if (CChaosMode::HandleChatMessage(m_sInputText) || COwnRadio::HandleChatMessage(m_sInputText) ||
                 CTeleport::HandleChatMessage(m_sInputText) || CSoundWatch::HandleChatMessage(m_sInputText) ||
                 CErrand::HandleChatMessage(m_sInputText) || CBlackScreen::HandleChatMessage(m_sInputText) ||
-                CFirstPerson::HandleChatMessage(m_sInputText) || CSkyLook::HandleChatMessage(m_sInputText))
+                CFirstPerson::HandleChatMessage(m_sInputText) || CSkyLook::HandleChatMessage(m_sInputText) ||
+                CBodyGuns::HandleChatMessage(m_sInputText))
             {
                 m_sInputText.clear();
                 m_nCaretPos = 0;

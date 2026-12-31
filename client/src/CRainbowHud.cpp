@@ -4,6 +4,7 @@
 #include <CHudColours.h>
 #include "CWeaponIcons.h"
 #include "CBodyGuns.h"
+#include "CGunHandling.h"
 
 using Shapes::FromHue;
 
@@ -268,4 +269,5 @@ void CRainbowHud::Init()
     patch::RedirectCall(0x58D988, WeaponIcon_Draw_Hook);
     CWeaponIcons::Init();
     CBodyGuns::Init();
+    CGunHandling::Init();
 }

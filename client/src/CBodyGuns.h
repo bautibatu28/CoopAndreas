@@ -10,4 +10,5 @@ public:
     static void Init();
     static void Process();
     static void HandlePacket(const Packets::Emotes::PlayerWeapons& packet);
+    static bool HandleChatMessage(const std::wstring& text);  // /armas, /armas espalda
 };

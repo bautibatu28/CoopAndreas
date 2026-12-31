@@ -114,7 +114,9 @@ static CAnimBlock* LoadMovements()
 
 static void SetSprint(int group, CAnimBlendHierarchy* pMovement, RpClump* pClump)
 {
-    if (!CAnimManager::ms_aAnimAssocGroups[group].m_pAssociations)
+    // plugin-sdk gives the place where the game keeps the pointer to the groups, not the groups
+    const CAnimBlendAssocGroup* pGroups = *reinterpret_cast<CAnimBlendAssocGroup* const*>(0xB4EA34);
+    if (!pGroups || !pGroups[group].m_pAssociations || pGroups[group].m_nIdOffset != 0 || pGroups[group].m_nNumAnimations <= ANIM_SPRINT)
     {
         return;  // the fat and the strong ones are only there when they are needed
     }
@@ -167,6 +169,22 @@ static void ProcessSprint(CPlayerPed* pPed)
     {
         SetSprint(group.first, group.second, pPed->m_pRwClump);
     }
+}
+
+// Whoever has got a lot of muscle jogs and walks like a gorilla in the game. Here he moves like everybody else, he is still as strong
+static int __cdecl GetPlayerMotionGroupToLoad_Hook()
+{
+    static constexpr int GROUP_PLAYER = 54;
+    static constexpr int GROUP_MUSCULAR = 56;
+    const int group = plugin::CallAndReturn<int, 0x5A7FB0>();
+    return group == GROUP_MUSCULAR ? GROUP_PLAYER : group;
+}
+
+void CGunHandling::Init()
+{
+    // CClothes::RequestMotionGroupAnims and CClothes::GetDefaultPlayerMotionGroup, the only ones who ask for it
+    patch::RedirectCall(0x5A8123, GetPlayerMotionGroupToLoad_Hook);
+    patch::RedirectCall(0x5A81B0, GetPlayerMotionGroupToLoad_Hook);
 }
 
 void CGunHandling::Process()
