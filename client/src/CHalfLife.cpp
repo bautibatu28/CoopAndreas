@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CHalfLife.h"
+#include "CHalfCrowd.h"
 #include "C3dShapes.h"
 #include "CChaosActors.h"
 #include "CChaosFiles.h"
@@ -76,6 +77,7 @@ struct SHands
 static SHands hands;
 static float fTaken = 0.0f;  // 0: it is still down there, 1: it is in his hands
 static float fLanded = 0.0f;
+static bool bLongJump = false;  // the last one
 static float fLagLeft = 0.0f;  // it comes a bit later than his eyes
 static float fLagDown = 0.0f;
 static CVector vecLooked;
@@ -87,6 +89,9 @@ static uintptr_t DoFootLanded_ptr;
 
 static CVector ToGame(const SVec& a)
 { return CVector(a.x, a.y, a.z); }
+
+static float Dot(const CVector& a, const CVector& b)
+{ return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 static SVec FromGame(const CVector& a)
 { return {a.x, a.y, a.z}; }
@@ -169,6 +174,7 @@ static void PlayEvents(CPlayerPed* pPed)
                 [[fallthrough]];
             case CHalfMove::EVENT_JUMP:
             case CHalfMove::EVENT_LONG_JUMP:
+                bLongJump = event.event == CHalfMove::EVENT_LONG_JUMP;
                 PlayFile(step, event.volume);
                 break;
             case CHalfMove::EVENT_PAIN:
@@ -278,9 +284,14 @@ static void Fire(CPlayerPed* pPed)
 {
     nFiredAt = GetTickCount();
     fKick = 1.0f;
-    const CVector eyes = ToGame(move.GetEyes());
+    CHalfCrowd::Shoot();
     const CMatrix& camera = TheCamera.m_mCameraMatrix;
     const CVector front = camera.up;
+    CVector eyes = ToGame(move.GetEyes());
+    if (!CFirstPerson::IsActive())
+    {
+        eyes = camera.pos + front * std::max(Dot(eyes - camera.pos, front), 0.0f);  // what is in the middle of the screen
+    }
     CVector target = eyes + front * ROCKET_LONGEST;
     CColPoint point;
     CEntity* pEntity = nullptr;
@@ -452,9 +463,6 @@ static void HideBody(bool isHidden)
     }
 }
 
-static float Dot(const CVector& a, const CVector& b)
-{ return a.x * b.x + a.y * b.y + a.z * b.z; }
-
 static float GetSmooth(float from, float to, float value)
 {
     const float part = std::clamp((value - from) / (to - from), 0.0f, 1.0f);
@@ -542,7 +550,7 @@ static void BeginHalf(SChaosRun&)
     bMoving = false;
     fTaken = 0.0f;
     fBest = fShownSpeed = fHealth = 0.0f;
-    CFirstPerson::SetForced(true);
+    CFirstPerson::SetForced(true, true);  // with P he sees his body
     if (pPed)
     {
         GiveLauncher(pPed);
@@ -606,7 +614,19 @@ static void ProcessHalf(SChaosRun&)
     CFirstPerson::SetEyes(&eyes, move.GetRoll());
     HideBody(CFirstPerson::IsActive());
     fKick = std::max(fKick - step * 3.2f, 0.0f);
+    if (!CFirstPerson::IsActive())
+    {
+        fTaken = 0.0f;
+    }
     ProcessHands(step);
+    CHalfBody::SState state;
+    state.speed = move.GetSpeed() * UNIT;
+    state.yaw = input.yaw;
+    state.pitch = std::asin(std::clamp(front.z, -1.0f, 1.0f));
+    state.isOnGround = move.IsOnGround();
+    state.isDucked = move.IsDucked();
+    state.isLongJump = bLongJump;
+    CHalfCrowd::SetMine(state);
     fShownSpeed += (move.GetFlatSpeed() - fShownSpeed) * std::min(step * 14.0f, 1.0f);
     fBest = std::max(fBest, move.GetFlatSpeed());
 }
@@ -637,7 +657,7 @@ bool CHalfLife::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
     if (!bActive)
     {
         CChaosMode::StartPrivate(EFFECT, OWN_MS);
-        CChaosHud::Announce(L"F\u00EDsicas de Half-Life: 1 minuto");
+        CChaosHud::Announce(L"F\u00EDsicas de Half-Life: 1 minuto. Con P ves tu cuerpo");
     }
     return true;
 }

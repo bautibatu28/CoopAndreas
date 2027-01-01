@@ -678,7 +678,38 @@ static void OnState(CSpiderMind::eState state)
     }
 }
 
-static void ProcessMine(float step, uint32_t left)
+// It is there for a while, and for another while it isn't. Everybody knows when, because it only depends on the seed
+static bool IsResting(const SChaosRun& run)
+{
+    static constexpr uint32_t OUT_MS = 65000;
+    static constexpr uint32_t OUT_MORE_MS = 55000;
+    static constexpr uint32_t AWAY_MS = 60000;
+    static constexpr uint32_t AWAY_MORE_MS = 150000;
+    uint32_t dice = run.seed | 1;
+    const auto roll = [&](uint32_t limit)
+    {
+        dice = dice * 1664525u + 1013904223u;
+        return (dice >> 8) % limit;
+    };
+    uint32_t left = run.elapsed;
+    while (true)
+    {
+        const uint32_t out = OUT_MS + roll(OUT_MORE_MS);
+        if (left < out)
+        {
+            return false;
+        }
+        left -= out;
+        const uint32_t away = AWAY_MS + roll(AWAY_MORE_MS);
+        if (left < away)
+        {
+            return true;
+        }
+        left -= away;
+    }
+}
+
+static void ProcessMine(float step, uint32_t left, bool isResting)
 {
     CPlayerPed* pPed = GetPlayer();
     const uint32_t now = GetTickCount();
@@ -703,7 +734,7 @@ static void ProcessMine(float step, uint32_t left)
     }
     if (!spider.isBorn)
     {
-        if (isOutside && !isDead)
+        if (isOutside && !isDead && !isResting)
         {
             BeBorn();
         }
@@ -724,6 +755,7 @@ static void ProcessMine(float step, uint32_t left)
             return;
         }
     }
+    spider.mind.SetResting(isResting);
     if (left < LAST_MS)
     {
         spider.mind.Leave();
@@ -740,7 +772,7 @@ static void ProcessMine(float step, uint32_t left)
             spider.hasWaited = true;
             spider.doorAt = now + 5000;
         }
-        else if (pPed && static_cast<int32_t>(now - spider.doorAt) > 0)
+        else if (pPed && !isResting && static_cast<int32_t>(now - spider.doorAt) > 0)
         {
             spider.doorAt = now + static_cast<uint32_t>(GetRandom(13000.0f, 26000.0f));
             if (const ClipPtr pClip = CChaosFiles::GetClip(FILE_SPIDER_DOOR))
@@ -1036,7 +1068,7 @@ static void ProcessSpider(SChaosRun& run)
     const uint32_t duration = CChaosEffects::Find(run.id)->durationMs;
     if (spider.isMine)
     {
-        ProcessMine(step, duration > run.elapsed ? duration - run.elapsed : 0);
+        ProcessMine(step, duration > run.elapsed ? duration - run.elapsed : 0, IsResting(run));
     }
     else
     {

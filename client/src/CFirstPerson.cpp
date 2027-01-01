@@ -86,7 +86,7 @@ bool CFirstPerson::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
         return false;
     }
 
-    if (!ms_bForced)
+    if (!ms_bForced || ms_bCanSwitch)
     {
         SetEnabled(!ms_bEnabled);
     }
@@ -104,8 +104,9 @@ void CFirstPerson::SetEnabled(bool isEnabled)
     }
 }
 
-void CFirstPerson::SetForced(bool isForced)
+void CFirstPerson::SetForced(bool isForced, bool canSwitch)
 {
+    ms_bCanSwitch = canSwitch;
     if (isForced == ms_bForced)
     {
         return;

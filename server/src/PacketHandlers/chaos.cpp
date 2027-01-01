@@ -97,3 +97,9 @@ PACKET_HANDLER(ePacketType::HALF_ROCKET, Packets::Chaos::HalfRocket* pHalfRocket
     pHalfRocket->senderPlayerid = pNetworkPlayer->m_playerId;
     GetPacketFactory().SendToAll(*pHalfRocket, pNetworkPlayer);
 }
+
+PACKET_HANDLER(ePacketType::HALF_BODY, Packets::Chaos::HalfBody* pHalfBody, CNetworkPlayer* pNetworkPlayer)
+{
+    pHalfBody->senderPlayerid = pNetworkPlayer->m_playerId;
+    GetPacketFactory().SendToAll(*pHalfBody, pNetworkPlayer);
+}

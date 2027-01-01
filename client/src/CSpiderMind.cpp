@@ -507,6 +507,22 @@ void CSpiderMind::Process(const STarget& target, float power, float step, Ray ra
         return;
     }
 
+    if (m_isResting && m_state != STATE_EMERGE && m_state != STATE_LEAVE && m_state != STATE_CROUCH && m_state != STATE_LEAP && m_state != STATE_BITE &&
+        m_state != STATE_MISS && !m_body.IsInAir())
+    {
+        // he looks again, and there is nothing. Or it goes into the ground in front of him
+        if (!target.isLooking)
+        {
+            Hide(GetRandom(0.0f, 3.0f));
+            return;
+        }
+        if (!m_body.IsOnWall() && m_state != STATE_DEAD)
+        {
+            Sink();
+            return;
+        }
+    }
+
     const float distance = Length(target.place - m_body.GetPlace());
     m_farAway = distance > FAR_AWAY ? m_farAway + step : 0.0f;
     if (m_farAway > (target.isInVehicle ? 0.9f : 1.6f) && m_state != STATE_EMERGE && m_state != STATE_LEAVE)

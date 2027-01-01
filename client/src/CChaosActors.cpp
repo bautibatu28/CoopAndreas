@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CChaosActors.h"
+#include "CBodySwap.h"
 #include "CChaosFiles.h"
 #include "CChaosHud.h"
 #include "CChaosTools.h"
@@ -165,16 +166,7 @@ void CChaosActors::Dress(CPed* pPed, int skin)
     {
         return;
     }
-    // the same as with the players
-    if (CTask* pTask = pPed->m_pIntelligence->m_TaskMgr.m_aSecondaryTasks[TASK_SECONDARY_IK])
-    {
-        pTask->MakeAbortable(pPed, ABORT_PRIORITY_IMMEDIATE, nullptr);
-    }
-    const unsigned int animGroup = pPed->m_nAnimGroup;
-    pPed->DeleteRwObject();
-    pPed->m_nModelIndex = static_cast<unsigned short>(-1);
-    pPed->SetModelIndex(CCustomSkins::GetModel(skin));
-    pPed->m_nAnimGroup = animGroup;
+    CBodySwap::SetModel(pPed, CCustomSkins::GetModel(skin));  // the same as with the players
 }
 
 CPed* CChaosActors::Find(int actorType)

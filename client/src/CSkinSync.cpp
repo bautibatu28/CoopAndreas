@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CSkinSync.h"
+#include "CBodySwap.h"
 #include "CCustomSkins.h"
 #include "CEmoteSync.h"
 #include "CModLog.h"
@@ -107,17 +108,7 @@ static bool CanChangeModel(CPlayerPed* pPed)
 
 static void ApplyModel(CPlayerPed* pPed, int model)
 {
-    if (CTask* pTask = pPed->m_pIntelligence->m_TaskMgr.m_aSecondaryTasks[TASK_SECONDARY_IK])
-    {
-        pTask->MakeAbortable(pPed, ABORT_PRIORITY_IMMEDIATE, nullptr);
-    }
-
-    unsigned int animGroup = pPed->m_nAnimGroup;
-    pPed->DeleteRwObject();
-    pPed->m_nModelIndex = static_cast<unsigned short>(-1);
-    pPed->SetModelIndex(model);
-    pPed->m_nAnimGroup = animGroup;
-
+    CBodySwap::SetModel(pPed, model);
     if (model == MODEL_CJ)
     {
         CClothes::RebuildPlayer(pPed, false);

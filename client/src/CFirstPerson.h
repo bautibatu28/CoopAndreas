@@ -16,8 +16,8 @@ public:
 
     static bool IsEnabled() { return ms_bEnabled; }
 
-    // while it is forced the player can't switch it, then it is as it was before
-    static void SetForced(bool isForced);
+    // while it is forced the player can't switch it, unless he is let. Then it is as it was before
+    static void SetForced(bool isForced, bool canSwitch = false);
     // on foot, instead of the ones of his head. `roll` - radians. Null - the usual ones
     static void SetEyes(const CVector* pEyes, float roll = 0.0f);
     static bool IsActive() { return ms_bActive; }
@@ -42,6 +42,7 @@ private:
 
     static inline bool ms_bEnabled = false;
     static inline bool ms_bForced = false;
+    static inline bool ms_bCanSwitch = false;
     static inline bool ms_bEnabledBefore = false;
     static inline bool ms_bActive = false;  // the last frame was in the first person
     static inline CVector ms_vecEyes{};

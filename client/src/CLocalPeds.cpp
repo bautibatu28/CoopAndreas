@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "CLocalPeds.h"
+#include "CBodySwap.h"
 #include "CChaosSync.h"
 #include "CChaosTools.h"
 #include "CCustomSkins.h"
@@ -50,9 +51,7 @@ CPed* CLocalPeds::Create(int model, int skin, const CVector& position, float hea
     {
         // in the same way as the players get theirs
         CChaosSync::ms_bCreatingNetworkPed = true;
-        pPed->DeleteRwObject();
-        pPed->m_nModelIndex = static_cast<unsigned short>(-1);
-        pPed->SetModelIndex(CCustomSkins::GetModel(skin));
+        CBodySwap::SetModel(pPed, CCustomSkins::GetModel(skin));
         CChaosSync::ms_bCreatingNetworkPed = false;
     }
 

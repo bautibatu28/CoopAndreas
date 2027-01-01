@@ -14,6 +14,7 @@
 #include "CChaosPhone.h"
 #include "CChaosShield.h"
 #include "CChaosStrike.h"
+#include "CHalfCrowd.h"
 #include "CHalfLife.h"
 #include "CChaosTools.h"
 #include "CModLog.h"
@@ -1006,6 +1007,7 @@ void CChaosMode::Process()
     CChaosActions::Process();
     CChaosStrike::Process();
     CHalfLife::ProcessRockets();
+    CHalfCrowd::Process();
     CChaosShield::Process();
     CChaosPhone::Process();
 

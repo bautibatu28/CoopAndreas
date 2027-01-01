@@ -9,6 +9,7 @@
 #include "CChaosMode.h"
 #include "CChaosPong.h"
 #include "CChaosSync.h"
+#include "CHalfCrowd.h"
 #include "CHalfLife.h"
 #include "CNextbot.h"
 #include "CSpider.h"
@@ -87,4 +88,9 @@ PACKET_HANDLER(ePacketType::CHAOS_SPIDER, Packets::Chaos::ChaosSpider* pChaosSpi
 PACKET_HANDLER(ePacketType::HALF_ROCKET, Packets::Chaos::HalfRocket* pHalfRocket)
 {
     CHalfLife::HandlePacket(*pHalfRocket);
+}
+
+PACKET_HANDLER(ePacketType::HALF_BODY, Packets::Chaos::HalfBody* pHalfBody)
+{
+    CHalfCrowd::HandlePacket(*pHalfBody);
 }

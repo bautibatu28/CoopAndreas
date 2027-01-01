@@ -32,6 +32,9 @@ enum ePower
 static constexpr int NEXTBOT_COUNT = 2;
 static constexpr int MAX_SPIDER_TURN = 4095;
 static constexpr int MAX_SPIDER_STATE = 31;
+static constexpr int MAX_HALF_SHOTS = 15;
+static constexpr int MAX_HALF_TURN = 320;   // 0.01 rad
+static constexpr int MAX_HALF_SPEED = 1000;  // 0.1 m/s
 static constexpr int MAX_SPIDER_HITS = 15;
 static constexpr float MAX_COORDINATE = 20000.0f;
 static constexpr float MAX_SPEED = 5.0f;
@@ -586,6 +589,42 @@ private:
         serialize_bool(stream, hasExploded);
         return ChaosShared::SerializeVector(stream, position, ChaosShared::MAX_COORDINATE) &&
                (hasExploded || ChaosShared::SerializeVector(stream, direction, 1.1f));
+    }
+};
+
+// player -> everyone, while he has got the physics of Half-Life: how his body moves. Where he is comes with the rest
+class HalfBody : public Packet
+{
+    DEFINE_PACKET_TYPE(HalfBody, ePacketType::HALF_BODY, ePacketChannel::SYNC);
+
+public:
+    SenderPlayerId senderPlayerid{};
+    bool isActive = false;
+    bool isOnGround = true;
+    bool isDucked = false;
+    bool isLongJump = false;
+    int32_t shots = 0;   // it goes round
+    int32_t yaw = 0;     // 0.01 rad
+    int32_t pitch = 0;
+    int32_t speed[3]{};  // 0.1 m/s
+
+private:
+    template <typename Stream>
+    bool Serialize(Stream& stream)
+    {
+        serialize_object(stream, senderPlayerid);
+        serialize_bool(stream, isActive);
+        serialize_bool(stream, isOnGround);
+        serialize_bool(stream, isDucked);
+        serialize_bool(stream, isLongJump);
+        serialize_int(stream, shots, 0, ChaosShared::MAX_HALF_SHOTS);
+        serialize_int(stream, yaw, -ChaosShared::MAX_HALF_TURN, ChaosShared::MAX_HALF_TURN);
+        serialize_int(stream, pitch, -ChaosShared::MAX_HALF_TURN, ChaosShared::MAX_HALF_TURN);
+        for (int32_t& value : speed)
+        {
+            serialize_int(stream, value, -ChaosShared::MAX_HALF_SPEED, ChaosShared::MAX_HALF_SPEED);
+        }
+        return true;
     }
 };
 }  // namespace Packets::Chaos

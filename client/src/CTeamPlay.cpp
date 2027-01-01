@@ -8,6 +8,7 @@
 #include "CAreaSync.h"
 #include "CAutoCoop.h"
 #include "CEmoteSync.h"
+#include "CIslands.h"
 #include "CModLog.h"
 #include <Commands/Commands/CCommandTeleportPlayersToHostSafely.h>
 
@@ -491,6 +492,7 @@ void CTeamPlay::HandlePacket(const Packets::Team::Action& packet)
 void CTeamPlay::Process()
 {
     ms_bOnline = true;
+    CIslands::Process();
     TellProgress();
     if (CLocalPlayer::m_bIsHost)
     {

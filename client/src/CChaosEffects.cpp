@@ -21,6 +21,7 @@
 #include "CFirstPerson.h"
 #include "CIntoxication.h"
 #include "CModLog.h"
+#include "CHalfCrowd.h"
 #include "CHalfLife.h"
 #include "CNextbot.h"
 #include "CSpider.h"
@@ -1269,6 +1270,7 @@ void CChaosEffects::Init()
     CChaosSky::Init();
     CNextbot::Init();
     CHalfLife::Init();
+    CHalfCrowd::Init();
 }
 
 void CChaosEffects::BeginFrame()
