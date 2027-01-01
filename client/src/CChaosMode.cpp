@@ -21,6 +21,7 @@
 #include "CGuard.h"
 #include "CMountain.h"
 #include "CRainbowHud.h"
+#include "CSpider.h"
 #include "CScriptGuard.h"
 #include "CServerTime.h"
 #include "CSound.h"
@@ -533,7 +534,7 @@ bool CChaosMode::AddCompanion()
         if (const SChaosEffect* pActive = CChaosEffects::Find(ms_state.active[i].effect))
         {
             shortCount += pActive->durationMs < LONG_MS && pActive->id != CChaosEffects::EFFECT_EXPLOSION;
-            deadlyCount += pActive->isDeadly;
+            deadlyCount += pActive->isDeadly && pActive->id != CSpider::EFFECT;  // that one is always there
         }
     }
     auto isGood = [&](int id)
@@ -612,8 +613,19 @@ void CChaosMode::Send()
     GetPacketFactory().Send(packet);
 }
 
+// The spider doesn't go away, neither because of a mission
+
+static bool bSpiderWaits = false;
+
+bool CChaosMode::IsSpiderHere()
+{
+    return std::any_of(ms_state.active, ms_state.active + ms_state.activeCount,
+        [](const State::SActiveEffect& active) { return active.effect == CSpider::EFFECT; });
+}
+
 void CChaosMode::ProcessHost()
 {
+    bSpiderWaits = bSpiderWaits && ms_state.enabled;
     if (ms_state.enabled)
     {
         if (IsPaused())
@@ -621,6 +633,7 @@ void CChaosMode::ProcessHost()
             if (!ms_bWasPaused)
             {
                 ms_bWasPaused = true;
+                bSpiderWaits = bSpiderWaits || IsSpiderHere();
                 ms_state.voting = false;
                 ms_state.activeCount = 0;
                 ms_nExplosionLeft = 0;
@@ -632,6 +645,14 @@ void CChaosMode::ProcessHost()
         else
         {
             ms_bWasPaused = false;
+            if (bSpiderWaits && CSpider::CanStart())
+            {
+                bSpiderWaits = false;
+                if (!ms_state.mild && !IsSpiderHere())
+                {
+                    AddActive(CSpider::EFFECT);  // it has waited for them until the end of the mission
+                }
+            }
 
             for (int i = 0; i < ms_state.activeCount;)
             {
@@ -802,6 +823,14 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
             return;
         }
         int id = word == L"ya" || word == L"efecto" ? _wtoi(rest.c_str()) : CChaosEffects::EFFECT_EXPLOSION;
+        if (id == CSpider::EFFECT && IsSpiderHere())
+        {
+            // the only way to get rid of it
+            const auto it = std::find_if(ms_state.active, ms_state.active + ms_state.activeCount,
+                [](const State::SActiveEffect& active) { return active.effect == CSpider::EFFECT; });
+            FinishEarly(CSpider::EFFECT, it->startedAt);
+            return;
+        }
         const bool isRandom = word == L"ya" && id == 0;
         if ((word == L"efecto" || (word == L"ya" && !isRandom)) && !IsAvailable(id, true))
         {
@@ -1019,6 +1048,10 @@ void CChaosMode::Draw()
         if (CChaosEffects::Find(run.id)->group == CHAOS_GROUP_CALL)
         {
             continue;  // the phone is on the screen, and what comes later is a surprise
+        }
+        if (run.id == CSpider::EFFECT && elapsed > CSpider::SHOWN_MS)
+        {
+            continue;  // nobody is told where it is, or whether it is still there
         }
         CChaosHud::SCard card;
         card.effect = run.id;

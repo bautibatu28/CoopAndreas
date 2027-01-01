@@ -63,6 +63,12 @@ enum eChaosFile
     FILE_SPIDER_BITE,
     FILE_SPIDER_RUN,
     FILE_SPIDER_DARK,  // under everything, while it is near
+    FILE_SPIDER_CRACK,
+    FILE_SPIDER_SHRIEK,
+    FILE_SPIDER_DOOR,   // he is inside, and it isn't
+    FILE_SPIDER_HELLO,
+    FILE_SPIDER_VOICE,  // what it says when nobody sees it
+    FILE_SPIDER_VOICE_LAST = FILE_SPIDER_VOICE + 3,
     FILE_HALF_CONCRETE,  // four of each
     FILE_HALF_METAL = FILE_HALF_CONCRETE + 4,
     FILE_HALF_DIRT = FILE_HALF_METAL + 4,

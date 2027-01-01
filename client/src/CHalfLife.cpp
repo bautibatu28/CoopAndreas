@@ -62,6 +62,25 @@ static int nWeaponBefore = 0;  // the heavy one that he had, and the one in his 
 static int nAmmoBefore = 0;
 static int nHandBefore = 0;
 
+// How he holds the launcher in front of his eyes. In m and radians, from where he looks
+struct SHands
+{
+    float front = 0.0f;
+    float right = 0.0f;
+    float top = 0.0f;
+    float down = 0.0f;  // where it points
+    float left = 0.0f;
+    float roll = 0.0f;  // its top goes to the left
+};
+
+static SHands hands;
+static float fTaken = 0.0f;  // 0: it is still down there, 1: it is in his hands
+static float fLanded = 0.0f;
+static float fLagLeft = 0.0f;  // it comes a bit later than his eyes
+static float fLagDown = 0.0f;
+static CVector vecLooked;
+static float fQuiet = 0.0f;  // s
+
 static RpClump* pLauncher = nullptr;
 static bool bLauncherTried = false;
 static uintptr_t DoFootLanded_ptr;
@@ -146,12 +165,15 @@ static void PlayEvents(CPlayerPed* pPed)
         {
             case CHalfMove::EVENT_STEP:
             case CHalfMove::EVENT_LAND:
+                fLanded = std::max(fLanded, event.volume);
+                [[fallthrough]];
             case CHalfMove::EVENT_JUMP:
             case CHalfMove::EVENT_LONG_JUMP:
                 PlayFile(step, event.volume);
                 break;
             case CHalfMove::EVENT_PAIN:
                 PlayFile(FILE_HALF_FALL, 1.0f);
+                fLanded = 1.6f;
                 if (pPed->m_fHealth > FALL_DAMAGE + 1.0f)
                 {
                     pPed->m_fHealth -= FALL_DAMAGE;
@@ -423,17 +445,92 @@ static bool bHidden = false;
 static void HideBody(bool isHidden)
 {
     CPlayerPed* pPed = GetPlayer();
-    if (isHidden == bHidden || !pPed)
+    if (pPed && (isHidden || bHidden))
     {
-        return;
+        pPed->m_bIsVisible = !isHidden;  // every time: a new skin makes him visible again
+        bHidden = isHidden;
     }
-    bHidden = isHidden;
-    pPed->m_bIsVisible = !isHidden;
+}
+
+static float Dot(const CVector& a, const CVector& b)
+{ return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+static float GetSmooth(float from, float to, float value)
+{
+    const float part = std::clamp((value - from) / (to - from), 0.0f, 1.0f);
+    return part * part * (3.0f - 2.0f * part);
+}
+
+// The movements of his hands: he takes it out, it follows his steps and his eyes, it kicks, he puts another rocket, and he looks at it
+// when there is nothing to do
+static void ProcessHands(float step)
+{
+    static constexpr float FIDGET_EVERY = 8.0f;
+    static constexpr float FIDGET_LONG = 2.6f;
+    static constexpr float MAX_LAG = 0.085f;
+
+    const CMatrix& camera = TheCamera.m_mCameraMatrix;
+    const CVector left = camera.right * -1.0f;
+    const float time = CTimer::m_snTimeInMilliseconds / 1000.0f;
+    const float walked = time * 7.85f;
+    const float sway = std::min(move.GetFlatSpeed() / 320.0f, 1.0f) * (move.IsOnGround() ? 1.0f : 0.25f);
+    const float sinceShot = (GetTickCount() - nFiredAt) / 1000.0f;
+
+    fTaken = std::min(fTaken + step / 0.55f, 1.0f);
+    fLanded = std::max(fLanded - step * 4.5f, 0.0f);
+    const float turnedLeft = Dot(camera.up, CVector(-vecLooked.y, vecLooked.x, 0.0f));
+    const float turnedDown = std::clamp(vecLooked.z - camera.up.z, -0.5f, 0.5f);
+    const float fade = std::exp(-step * 9.0f);
+    fLagLeft = std::clamp((fLagLeft - std::clamp(turnedLeft, -0.5f, 0.5f) * 0.35f) * fade, -MAX_LAG, MAX_LAG);
+    fLagDown = std::clamp((fLagDown - turnedDown * 0.35f) * fade, -MAX_LAG, MAX_LAG);
+    vecLooked = camera.up;
+
+    hands = SHands();
+    // he breathes, he walks
+    hands.top += std::sin(time * 1.3f) * 0.0025f;
+    hands.roll += std::sin(time * 0.8f) * 0.008f;
+    hands.front += std::sin(walked) * 0.012f * sway;
+    hands.right += std::sin(walked * 0.5f) * 0.007f * sway;
+    hands.top -= std::fabs(std::cos(walked * 0.5f)) * 0.008f * sway;
+    hands.roll += std::clamp(Dot(ToGame(move.GetSpeed() * UNIT), left) * 0.006f, -0.07f, 0.07f);
+    if (!move.IsOnGround())
+    {
+        hands.top += std::clamp(-move.GetSpeed().z * UNIT * 0.0035f, -0.035f, 0.035f);  // it weighs
+    }
+    hands.top -= std::sin(std::min(fLanded, 1.0f) * 3.14f) * 0.035f * std::max(fLanded, 1.0f);
+    hands.left += fLagLeft;
+    hands.down += fLagDown;
+    // the shot
+    hands.front -= fKick * fKick * 0.15f;
+    hands.top += fKick * 0.02f;
+    hands.down -= fKick * fKick * 0.13f;
+    // another rocket
+    const float loading = GetSmooth(0.16f, 0.36f, sinceShot) * (1.0f - GetSmooth(0.5f, 0.78f, sinceShot));
+    hands.top -= loading * 0.1f;
+    hands.down += loading * 0.42f;
+    hands.left += loading * 0.3f;
+    hands.roll -= loading * 0.45f;
+    // nothing to do
+    fQuiet = sway < 0.05f && sinceShot > 2.0f && std::fabs(fLagLeft) + std::fabs(fLagDown) < 0.01f ? fQuiet + step : 0.0f;
+    if (fQuiet > FIDGET_EVERY + FIDGET_LONG)
+    {
+        fQuiet = 0.0f;
+    }
+    const float looking = GetSmooth(FIDGET_EVERY, FIDGET_EVERY + 0.8f, fQuiet) * (1.0f - GetSmooth(FIDGET_EVERY + 1.7f, FIDGET_EVERY + FIDGET_LONG, fQuiet));
+    hands.left += looking * 0.55f;
+    hands.down -= looking * 0.22f;
+    hands.roll += looking * 0.6f;
+    hands.front += looking * 0.06f;
+    // he takes it out
+    const float missing = (1.0f - fTaken) * (1.0f - fTaken);
+    hands.top -= missing * 0.38f;
+    hands.down -= missing * 0.8f;
 }
 
 static void Stop()
 {
     bMoving = false;
+    fTaken = 0.0f;
     HideBody(false);
     CFirstPerson::SetEyes(nullptr);
 }
@@ -443,6 +540,7 @@ static void BeginHalf(SChaosRun&)
     CPlayerPed* pPed = GetPlayer();
     bActive = true;
     bMoving = false;
+    fTaken = 0.0f;
     fBest = fShownSpeed = fHealth = 0.0f;
     CFirstPerson::SetForced(true);
     if (pPed)
@@ -508,6 +606,7 @@ static void ProcessHalf(SChaosRun&)
     CFirstPerson::SetEyes(&eyes, move.GetRoll());
     HideBody(CFirstPerson::IsActive());
     fKick = std::max(fKick - step * 3.2f, 0.0f);
+    ProcessHands(step);
     fShownSpeed += (move.GetFlatSpeed() - fShownSpeed) * std::min(step * 14.0f, 1.0f);
     fBest = std::max(fBest, move.GetFlatSpeed());
 }
@@ -543,13 +642,16 @@ bool CHalfLife::WndProc(UINT message, WPARAM wParam, LPARAM lParam)
     return true;
 }
 
-bool CHalfLife::IsHidden(const CPed* pPed)
+static bool IsMovedByUs(const CPed* pPed)
 { return bActive && bMoving && pPed == FindPlayerPed(0); }
+
+bool CHalfLife::IsHidden(const CPed* pPed)
+{ return IsMovedByUs(pPed) && CFirstPerson::IsActive(); }
 
 // he doesn't walk like the game thinks
 static void __fastcall CPed__DoFootLanded_Hook(CPed* This, SKIP_EDX, bool isLeft, unsigned char isJacking)
 {
-    if (!CHalfLife::IsHidden(This))
+    if (!IsMovedByUs(This))
     {
         reinterpret_cast<void(__thiscall*)(CPed*, bool, unsigned char)>(DoFootLanded_ptr)(This, isLeft, isJacking);
     }
@@ -590,7 +692,7 @@ static RwObject* HideFlash(RwObject* pObject, void*)
     return pObject;
 }
 
-// what he has in his hands, like in the other game: it moves a bit with his steps, and it comes back when he shoots
+// what he has in his hands, like in the other game
 static void DrawLauncher(CPlayerPed* pPed)
 {
     if (!HasLauncher(pPed) || TheCamera.m_aCams[TheCamera.m_nActiveCam].m_nMode != MODE_FOLLOWPED)
@@ -624,14 +726,24 @@ static void DrawLauncher(CPlayerPed* pPed)
     const CVector front = camera.up;
     const CVector right = camera.right;
     const CVector top = camera.at;
-    const float walked = GetTickCount() / 1000.0f * 7.85f;
-    const float sway = std::min(move.GetFlatSpeed() / 320.0f, 1.0f) * (move.IsOnGround() ? 1.0f : 0.25f);
-    const CVector place = camera.pos + front * (0.34f - fKick * 0.13f + std::sin(walked) * 0.012f * sway) + right * 0.17f - top * (0.19f - fKick * 0.02f);
+    const CVector place = camera.pos + front * (0.34f + hands.front) + right * (0.17f + hands.right) - top * (0.19f - hands.top);
+    // the weapons point along their x
+    CVector ahead = front;
+    CVector left = right * -1.0f;
+    CVector above = top;
+    const auto turn = [](CVector& from, CVector& to, float angle)
+    {
+        const CVector before = from;
+        from = from * std::cos(angle) + to * std::sin(angle);
+        to = to * std::cos(angle) - before * std::sin(angle);
+    };
+    turn(ahead, left, hands.left);
+    turn(ahead, above, -hands.down);
+    turn(above, left, hands.roll);
     RwMatrix matrix{};
-    matrix.right = {front.x, front.y, front.z};  // the weapons point along their x
-    const CVector left = right * -1.0f;
+    matrix.right = {ahead.x, ahead.y, ahead.z};
     matrix.up = {left.x, left.y, left.z};
-    matrix.at = {top.x, top.y, top.z};
+    matrix.at = {above.x, above.y, above.z};
     matrix.pos = {place.x, place.y, place.z};
     RwMatrixUpdate(&matrix);
     RwFrameTransform(static_cast<RwFrame*>(pLauncher->object.parent), &matrix, rwCOMBINEREPLACE);
@@ -643,7 +755,7 @@ void CHalfLife::DrawInWorld()
 {
     DrawRockets();
     CPlayerPed* pPed = GetPlayer();
-    if (bActive && bMoving && pPed && CFirstPerson::IsEnabled())
+    if (pPed && IsHidden(pPed))  // otherwise his body is there, with the one in its hand
     {
         DrawLauncher(pPed);
     }

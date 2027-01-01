@@ -40,6 +40,7 @@ private:
     using State = Packets::Chaos::ChaosModeState;
 
     static bool IsPaused();
+    static bool IsSpiderHere();
     static void ProcessHost();
     static void ProcessEffects();
     static void FinishAll();

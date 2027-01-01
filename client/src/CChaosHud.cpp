@@ -627,6 +627,8 @@ struct SCardLayout
     int seconds;  // 0 - it isn't shown
 };
 
+static constexpr uint32_t ENDLESS_MS = 60 * 60 * 1000;
+
 static SCardLayout GetPlace(const SShownCard& state, float now)
 {
     const float unit = GetUnit();
@@ -634,8 +636,8 @@ static SCardLayout GetPlace(const SShownCard& state, float now)
     SCardLayout place;
     place.height = fCardHeight;
     place.nameWidth = CBigFont::GetWidth(BIG_FONT_NORMAL, effect.name);
-    // the hunt has a clock of its own
-    place.seconds = effect.durationMs != 0 && effect.group != CHAOS_GROUP_HUNT ? static_cast<int>((state.card.lifetime - std::min(state.card.elapsed, state.card.lifetime) + 999) / 1000) : 0;
+    // the hunt has a clock of its own, and some of them don't end
+    place.seconds = effect.durationMs != 0 && effect.group != CHAOS_GROUP_HUNT && state.card.lifetime < ENDLESS_MS ? static_cast<int>((state.card.lifetime - std::min(state.card.elapsed, state.card.lifetime) + 999) / 1000) : 0;
     place.width = place.nameWidth + (place.seconds > 0 ? 154.0f : 100.0f) * unit;
 
     const float entering = EaseOutBack(GetPart(now - state.enteredAt, 0.45f));

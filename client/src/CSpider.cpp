@@ -19,7 +19,7 @@
 using namespace ChaosTools;
 using namespace SpiderWalk;
 
-static constexpr uint32_t DURATION_MS = 100000;
+static constexpr uint32_t DURATION_MS = 24 * 60 * 60 * 1000;  // it doesn't go away
 static constexpr uint32_t LAST_MS = 2600;  // it goes away by itself
 static constexpr uint32_t SEND_MS = 80;
 static constexpr uint32_t SILENCE_MS = 3000;  // whoever moved it has gone
@@ -73,8 +73,18 @@ struct SSpider
     SVec goalSpeed;
     uint32_t goalAt = 0;
 
-    bool isTold = false;
     bool isSlammed = false;
+    uint32_t awayAt = 0;    // since when he is dead or inside of something
+    bool hasWaited = false;  // in front of the door
+    uint32_t doorAt = 0;
+    uint32_t placeAt = 0;
+    int arrivals = 0;
+    int clicks = 0;  // while it turns around
+    uint32_t spokenAt = 0;
+    bool hasGreeted = false;
+    float shots = 0.0f;  // of this player, which haven't been told yet
+    SVec shotPlace;
+    uint32_t shotAt = 0;
     uint32_t bittenAt = 0;
     uint32_t stalkingAt = 0;
     uint32_t scaredAt = 0;
@@ -141,12 +151,12 @@ static bool SightRay(const SVec& from, const SVec& to, SHit& hit)
 // Whose it is
 
 static bool CanBeChased(const std::pair<uint32_t, CPlayerPed*>& player)
-{ return IsOutside(player.second); }
+{ return IsOutside(player.second) && player.second->IsAlive(); }
 
 static bool AmIThere()
 {
     CPlayerPed* pPed = GetPlayer();
-    return pPed && IsOutside(pPed);
+    return pPed && IsOutside(pPed) && pPed->IsAlive();
 }
 
 static void Send(bool isNow)
@@ -168,39 +178,119 @@ static void Send(bool isNow)
     GetPacketFactory().Send(packet);
 }
 
-// behind him, where he doesn't look
-static void BeBorn()
+// Where it comes out
+
+static bool IsOnScreen(const SVec& place, float radius)
 {
-    CPlayerPed* pPed = GetPlayer();
-    if (!pPed)
+    const CVector centre = ToGame(place);
+    if (!TheCamera.IsSphereVisible(centre, radius))
     {
-        return;
+        return false;
     }
-    const CVector me = pPed->GetPosition();
-    const CVector look = TheCamera.m_mCameraMatrix.up;
-    const float behind = std::atan2(-look.y, -look.x);
-    SVec best = FromGame(GetGround(CVector(me.x, me.y, me.z + 1.0f)));
-    float bestScore = -1000.0f;
-    for (int i = 0; i < 14; i++)
+    SHit hit;
+    const SVec camera = FromGame(TheCamera.GetPosition());
+    return !SightRay(camera, place, hit) || !SightRay(camera, place + SVec{0.0f, 0.0f, 1.2f}, hit);
+}
+
+// around him, `middle` and `width` - rad
+static bool FindPlace(float middle, float width, float from, float to, bool isUnseen, SVec& place)
+{
+    const CVector me = GetPlayer()->GetPosition();
+    float best = -1000.0f;
+    for (int i = 0; i < 16; i++)
     {
-        const float angle = behind + (i % 2 == 0 ? 1.0f : -1.0f) * ((i + 1) / 2) * 0.42f;
-        const float distance = GetRandom(34.0f, 48.0f);
+        const float angle = middle + GetRandom(-width, width);
+        const float distance = GetRandom(from, to);
         const SVec top{me.x + std::cos(angle) * distance, me.y + std::sin(angle) * distance, me.z + 9.0f};
         SHit hit;
-        if (!GroundRay(top, top - SVec{0.0f, 0.0f, 26.0f}, hit) || hit.normal.z < 0.75f)
+        if (!GroundRay(top, top - SVec{0.0f, 0.0f, 45.0f}, hit) || hit.normal.z < 0.75f || (isUnseen && IsOnScreen(hit.point + SVec{0.0f, 0.0f, 1.3f}, 3.5f)))
         {
             continue;
         }
-        const float score = -static_cast<float>(i) - std::fabs(hit.point.z - (me.z - 1.0f)) * 1.5f;
-        if (score > bestScore)
+        const float score = -static_cast<float>(i) * 0.2f - std::fabs(hit.point.z - (me.z - 1.0f)) * 1.5f;
+        if (score > best)
         {
-            bestScore = score;
-            best = hit.point;
+            best = score;
+            place = hit.point;
         }
     }
-    spider.mind.Reset(best, FromGame(me) - best, GetSeed());
+    return best > -1000.0f;
+}
+
+static void BeBorn()
+{
+    const CVector me = GetPlayer()->GetPosition();
+    const CVector look = TheCamera.m_mCameraMatrix.up;
+    const float behind = std::atan2(-look.y, -look.x);
+    SVec place;
+    if (!FindPlace(behind, 1.3f, 30.0f, 44.0f, false, place) && !FindPlace(0.0f, 3.1f, 12.0f, 40.0f, false, place))
+    {
+        place = FromGame(GetGround(CVector(me.x, me.y, me.z + 1.0f)));
+    }
+    spider.mind.Reset(place, FromGame(me) - place, GetSeed());
     spider.isBorn = true;
     spider.isWalking = false;
+}
+
+// it has been nowhere, and now it is next to him
+static void Arrive()
+{
+    if (GetTickCount() - spider.placeAt < 250)
+    {
+        return;
+    }
+    spider.placeAt = GetTickCount();
+    CPlayerPed* pPed = GetPlayer();
+    const SVec me = FromGame(pPed->GetPosition());
+    const CVector look = TheCamera.m_mCameraMatrix.up;
+    const float ahead = std::atan2(look.y, look.x);
+    const float behind = ahead + 3.1416f;
+    SVec place;
+    const auto arrive = [&](CSpiderMind::eArrival arrival)
+    {
+        spider.mind.Appear(place, me - place, arrival);
+        spider.isWalking = false;
+        spider.hasWaited = false;
+        spider.arrivals++;
+    };
+    const CVector speed = IsInVehicle(pPed) ? pPed->m_pVehicle->m_vecMoveSpeed * UNITS_PER_SECOND : CVector();
+    if (std::sqrt(speed.x * speed.x + speed.y * speed.y) > 9.0f)
+    {
+        // on the road, in front of him
+        const float way = std::atan2(speed.y, speed.x);
+        if (spider.arrivals % 2 == 0 && FindPlace(way, 0.2f, 52.0f, 75.0f, false, place))
+        {
+            arrive(CSpiderMind::ARRIVE_STANDING);
+        }
+        else if (FindPlace(way, 1.1f, 28.0f, 48.0f, false, place))
+        {
+            arrive(CSpiderMind::ARRIVE_FROM_GROUND);
+        }
+    }
+    else if (spider.hasWaited && FindPlace(ahead, 1.0f, 13.0f, 23.0f, false, place))
+    {
+        arrive(CSpiderMind::ARRIVE_STILL);  // it has been there all the time
+    }
+    else if (GetRandom(0.0f, 1.0f) < 0.6f && FindPlace(behind, 1.2f, 13.0f, 24.0f, true, place))
+    {
+        arrive(CSpiderMind::ARRIVE_STILL);
+    }
+    else if (FindPlace(behind, 2.0f, 16.0f, 34.0f, false, place) || FindPlace(behind, 3.1f, 7.0f, 20.0f, false, place))
+    {
+        arrive(CSpiderMind::ARRIVE_FROM_GROUND);
+    }
+}
+
+// does he see it?
+static bool IsWatched()
+{
+    static constexpr float SEEN_FROM = 95.0f;
+    if (CSpiderMind::IsHidden(spider.state) || !spider.isWalking)
+    {
+        return false;
+    }
+    const SVec place = spider.walker.GetBody().place;
+    return GetDistance(ToGame(place), TheCamera.GetPosition()) < SEEN_FROM && IsOnScreen(place, 1.2f);
 }
 
 static void TakeIt()
@@ -249,9 +339,24 @@ static uint32_t FindOther(float maxDistance)
     return best;
 }
 
+static void ShowHit(const SVec& place, float strength);
+
 void CSpider::HandlePacket(const Packets::Chaos::ChaosSpider& packet)
 {
-    if (!spider.isActive || packet.startedAt != spider.startedAt || packet.turn < spider.turn || packet.state >= CSpiderMind::STATE_COUNT)
+    if (!spider.isActive || packet.startedAt != spider.startedAt)
+    {
+        return;
+    }
+    if (packet.hits > 0)
+    {
+        ShowHit(FromGame(packet.position), static_cast<float>(packet.hits));
+        if (spider.isMine)
+        {
+            spider.mind.OnShot(static_cast<float>(packet.hits));
+        }
+        return;
+    }
+    if (packet.turn < spider.turn || packet.state >= CSpiderMind::STATE_COUNT)
     {
         return;
     }
@@ -274,7 +379,7 @@ void CSpider::HandlePacket(const Packets::Chaos::ChaosSpider& packet)
     {
         const SVec place = FromGame(packet.position);
         const float passed = (now - spider.goalAt) / 1000.0f;
-        if (!spider.isBorn || Length(place - spider.place) > 25.0f)
+        if (!spider.isBorn || CSpiderMind::IsHidden(spider.state) || Length(place - spider.place) > 25.0f)
         {
             spider.place = place;
             spider.front = FromGame(packet.front);
@@ -285,7 +390,7 @@ void CSpider::HandlePacket(const Packets::Chaos::ChaosSpider& packet)
         else if (passed > 0.02f && passed < 0.5f)
         {
             spider.goalSpeed = Mix(spider.goalSpeed, (place - spider.goal) * (1.0f / passed), 0.6f);
-            if (Length(spider.goalSpeed) > 28.0f)
+            if (Length(spider.goalSpeed) > 55.0f)
             {
                 spider.goalSpeed = {};  // a corner
             }
@@ -353,7 +458,7 @@ static bool Bite(CPlayerPed* pPed)
     }
     ProtectFromFall(2500);
     const int handle = CPools::GetPedRef(pPed);
-    const float damage = std::max(pPed->m_fMaxHealth * (0.3f + 0.05f * GetPower()), 25.0f);
+    const float damage = std::max(pPed->m_fMaxHealth * (0.22f + 0.05f * GetPower()), 20.0f);
     Command<Commands::DAMAGE_CHAR>(handle, static_cast<int>(damage), true);
     if (pPed->m_fHealth > 0.0f)
     {
@@ -380,6 +485,92 @@ static void AddDust(const SVec& place, int count, float size)
         RwV3d speed{GetRandom(-1.6f, 1.6f) * size, GetRandom(-1.6f, 1.6f) * size, GetRandom(0.3f, 1.7f) * size};
         g_fx.m_pPrtSmokeII3expand->AddParticle(&from, &speed, 0.0f, &look, -1.0f, 1.2f, 0.6f, 0);
     }
+}
+
+// The shots. They go through it, but it feels them
+
+static void ShowHit(const SVec& place, float strength)
+{
+    spider.walker.Flinch(std::min(0.25f + strength * 0.12f, 1.0f));
+    if (!g_fx.m_pPrtSmokeII3expand || GetDistance(ToGame(place), TheCamera.GetPosition()) > 90.0f)
+    {
+        return;
+    }
+    for (int i = 0; i < 4; i++)
+    {
+        FxPrtMult_c look(0.16f, 0.19f, 0.05f, 0.75f, GetRandom(0.12f, 0.35f), 1.0f, GetRandom(0.25f, 0.5f));
+        RwV3d from{place.x, place.y, place.z};
+        RwV3d speed{GetRandom(-2.5f, 2.5f), GetRandom(-2.5f, 2.5f), GetRandom(0.5f, 3.0f)};
+        g_fx.m_pPrtSmokeII3expand->AddParticle(&from, &speed, 0.0f, &look, -1.0f, 1.2f, 0.6f, 0);
+    }
+}
+
+static float GetDistanceToLine(const SVec& place, const SVec& from, const SVec& way, float longest)
+{
+    const float along = std::clamp(Dot(place - from, way), 0.0f, longest);
+    return Length(from + way * along - place);
+}
+
+// what this player shoots
+static void WatchShots()
+{
+    static constexpr float RANGE = 110.0f;
+    static constexpr uint32_t TELL_MS = 90;
+    static int nWeaponBefore = 0;
+    static unsigned int nAmmoBefore = 0;
+    CPlayerPed* pPed = GetPlayer();
+    if (!pPed || !pPed->IsAlive() || !IsOutside(pPed))
+    {
+        nWeaponBefore = 0;
+        return;
+    }
+    const CWeapon& weapon = pPed->m_aWeapons[pPed->m_nActiveWeaponSlot];
+    const int type = weapon.m_eWeaponType;
+    const bool hasFired = type >= WEAPON_PISTOL && type <= WEAPON_MINIGUN && type == nWeaponBefore && weapon.m_nTotalAmmo < nAmmoBefore;
+    nWeaponBefore = type;
+    nAmmoBefore = weapon.m_nTotalAmmo;
+    if (hasFired && !CSpiderMind::IsHidden(spider.state) && spider.isWalking)
+    {
+        const CCam& cam = TheCamera.m_aCams[TheCamera.m_nActiveCam];
+        CVector source = TheCamera.GetPosition();
+        CVector aim = source + TheCamera.m_mCameraMatrix.up * RANGE;
+        const bool isAiming = !IsInVehicle(pPed) && cam.m_nMode != MODE_FOLLOWPED;
+        if (isAiming)
+        {
+            TheCamera.Find3rdPersonCamTargetVector(RANGE, pPed->GetPosition(), &source, &aim);
+        }
+        const SVec from = FromGame(source);
+        const SVec way = Normal(FromGame(aim) - from, {0.0f, 1.0f, 0.0f});
+        const float more = isAiming ? 0.0f : 1.3f;  // nobody knows exactly where he aims
+        const SVec front = spider.walker.GetBody().place;
+        const SVec back = front - spider.walker.GetBody().front * 1.7f;
+        const bool isFront = GetDistanceToLine(front, from, way, RANGE) < 1.2f + more;
+        SHit wall;
+        if ((isFront || GetDistanceToLine(back, from, way, RANGE) < 1.4f + more) && !SightRay(from, isFront ? front : back, wall))
+        {
+            const CWeaponInfo* pInfo = CWeaponInfo::GetWeaponInfo(weapon.m_eWeaponType, WEAPSKILL_STD);
+            const bool isRocket = type == WEAPON_RLAUNCHER || type == WEAPON_RLAUNCHER_HS;
+            spider.shots += isRocket ? 6.0f : type == WEAPON_FTHROWER ? 0.25f : std::clamp((pInfo ? pInfo->m_nDamage : 25) / 25.0f, 0.7f, 5.0f);
+            spider.shotPlace = isFront ? front : back;
+        }
+    }
+    if (spider.shots < 1.0f || GetTickCount() - spider.shotAt < TELL_MS)
+    {
+        return;
+    }
+    spider.shotAt = GetTickCount();
+    const int hits = std::min(static_cast<int>(spider.shots + 0.5f), ChaosShared::MAX_SPIDER_HITS);
+    spider.shots = 0.0f;
+    ShowHit(spider.shotPlace, static_cast<float>(hits));
+    if (spider.isMine)
+    {
+        spider.mind.OnShot(static_cast<float>(hits));
+    }
+    Packets::Chaos::ChaosSpider packet{};
+    packet.startedAt = spider.startedAt;
+    packet.hits = hits;
+    packet.position = ToGame(spider.shotPlace);
+    GetPacketFactory().Send(packet);
 }
 
 // the cars which are in its way, only the ones which are moved here
@@ -417,7 +608,7 @@ static void PushVehicles(float speed)
 
 static void ScarePeds()
 {
-    if (GetTickCount() - spider.scaredAt < 1300 || spider.state == CSpiderMind::STATE_GONE)
+    if (GetTickCount() - spider.scaredAt < 1300 || CSpiderMind::IsHidden(spider.state))
     {
         return;
     }
@@ -445,8 +636,8 @@ static void ScarePeds()
 
 static void OnState(CSpiderMind::eState state)
 {
-    CPlayerPed* pPed = GetPlayer();
-    const bool isOnMe = IsMe(spider.owner);
+    spider.clicks = 0;
+    spider.hasGreeted = false;
     switch (state)
     {
         case CSpiderMind::STATE_STALK:
@@ -456,11 +647,6 @@ static void OnState(CSpiderMind::eState state)
         case CSpiderMind::STATE_THREAT:
             Say(FILE_SPIDER_THREAT, 1.0f);
             spider.isSlammed = false;
-            if (isOnMe && !spider.isTold && pPed)
-            {
-                spider.isTold = true;
-                CChaosHud::Announce(L"\u00A1CORR\u00C9! Alejate o metete en alg\u00FAn lado");
-            }
             break;
         case CSpiderMind::STATE_LEAP:
             Say(FILE_SPIDER_LEAP, 1.0f);
@@ -476,6 +662,17 @@ static void OnState(CSpiderMind::eState state)
         case CSpiderMind::STATE_LEAVE:
             Say(FILE_SPIDER_STALK, 0.7f);
             break;
+        case CSpiderMind::STATE_DEAD:
+            Say(FILE_SPIDER_SHRIEK, 1.0f);
+            break;
+        case CSpiderMind::STATE_JERK:
+            Say(FILE_SPIDER_CRACK, 1.0f);
+            break;
+        case CSpiderMind::STATE_STATUE:
+        case CSpiderMind::STATE_TWIST:
+        case CSpiderMind::STATE_HIDDEN:
+            CSound::StopClip(spider.voice);  // from one moment to the next nothing can be heard
+            break;
         default:
             break;
     }
@@ -484,18 +681,31 @@ static void OnState(CSpiderMind::eState state)
 static void ProcessMine(float step, uint32_t left)
 {
     CPlayerPed* pPed = GetPlayer();
-    const bool isThere = pPed && IsOutside(pPed);
-    const bool isLeaving = spider.state == CSpiderMind::STATE_LEAVE || spider.state == CSpiderMind::STATE_GONE;
-    if (!spider.isBorn)
+    const uint32_t now = GetTickCount();
+    const bool isOutside = pPed && IsOutside(pPed);
+    const bool isDead = pPed && !pPed->IsAlive();
+    if (isOutside && !isDead)
     {
-        if (isThere)
-        {
-            BeBorn();
-        }
-        else if (const uint32_t other = FindOther(100000.0f))
+        spider.awayAt = 0;
+    }
+    else if (spider.awayAt == 0)
+    {
+        spider.awayAt = std::max<uint32_t>(now, 1);
+    }
+    // another one, wherever he is
+    if (spider.awayAt != 0 && now - spider.awayAt > (isDead ? 6000u : 1500u) && spider.state != CSpiderMind::STATE_GONE)
+    {
+        if (const uint32_t other = FindOther(100000.0f))
         {
             GiveTo(other);
             return;
+        }
+    }
+    if (!spider.isBorn)
+    {
+        if (isOutside && !isDead)
+        {
+            BeBorn();
         }
         else
         {
@@ -503,26 +713,11 @@ static void ProcessMine(float step, uint32_t left)
             return;
         }
     }
-
-    // he is dead or inside of something: another one, or it goes away
-    if (!isThere && !isLeaving)
-    {
-        if (const uint32_t other = FindOther(130.0f))
-        {
-            GiveTo(other);
-            return;
-        }
-        if (pPed)
-        {
-            CChaosHud::Announce(L"La perdiste... por ahora");
-        }
-        spider.mind.Leave();
-    }
-    if (isThere && !isLeaving && GetTickCount() - spider.takenAt > 6000 &&
+    if (isOutside && !isDead && now - spider.takenAt > 6000 &&
         (spider.state == CSpiderMind::STATE_CHASE || spider.state == CSpiderMind::STATE_STALK || spider.state == CSpiderMind::STATE_RETREAT))
     {
         const float mine = GetDistance(pPed->GetPosition(), ToGame(spider.place));
-        const uint32_t other = mine > 12.0f ? FindOther(mine * 0.5f) : 0;
+        const uint32_t other = mine > 12.0f ? FindOther(std::min(mine * 0.5f, 60.0f)) : 0;
         if (other != 0)
         {
             GiveTo(other);
@@ -533,33 +728,49 @@ static void ProcessMine(float step, uint32_t left)
     {
         spider.mind.Leave();
     }
+    if (!isOutside && spider.state != CSpiderMind::STATE_GONE)
+    {
+        // it waits for him
+        if (!CSpiderMind::IsHidden(spider.state))
+        {
+            spider.mind.Hide(0.0f);
+        }
+        if (pPed && !spider.hasWaited)
+        {
+            spider.hasWaited = true;
+            spider.doorAt = now + 5000;
+        }
+        else if (pPed && static_cast<int32_t>(now - spider.doorAt) > 0)
+        {
+            spider.doorAt = now + static_cast<uint32_t>(GetRandom(13000.0f, 26000.0f));
+            if (const ClipPtr pClip = CChaosFiles::GetClip(FILE_SPIDER_DOOR))
+            {
+                CSound::PlayClip(pClip, 0.5f);
+            }
+        }
+    }
 
     CSpiderMind::STarget target;
-    target.place = spider.place + SVec{0.0f, 0.0f, 0.0f};
-    if (isThere)
+    target.place = spider.place;
+    target.isDead = isDead;
+    if (isOutside)
     {
         CPhysical* pMoving = IsInVehicle(pPed) ? static_cast<CPhysical*>(pPed->m_pVehicle) : static_cast<CPhysical*>(pPed);
         target.place = FromGame(pPed->GetPosition()) - SVec{0.0f, 0.0f, 0.95f};
         target.speed = FromGame(pMoving->m_vecMoveSpeed) * UNITS_PER_SECOND;
         target.isInVehicle = IsInVehicle(pPed);
-        target.isHidden = pPed->m_nPedFlags.bIsDucking;
+        target.isLooking = IsWatched();
     }
-    const bool hadLostHim = spider.mind.HasLostHim();
     spider.mind.Process(target, GetPower(), step, GroundRay, SightRay);
-    if (spider.mind.HasLostHim() && !hadLostHim)
+    if (spider.mind.NeedsPlace() && isOutside && !isDead)
     {
-        CChaosHud::Announce(L"La perdiste... por ahora");
-    }
-    if (spider.mind.HasFallen())
-    {
-        spider.isBorn = false;  // the ground wasn't there, once more
-        return;
+        Arrive();
     }
     const CCrawler& body = spider.mind.GetBody();
     spider.place = body.GetPlace();
     spider.front = body.GetFront();
     spider.up = body.GetUp();
-    if (isThere && spider.mind.CanBite() && Bite(pPed))
+    if (isOutside && !isDead && spider.mind.CanBite() && Bite(pPed))
     {
         spider.mind.OnBitten();
     }
@@ -579,7 +790,7 @@ static void ProcessTheirs(float step)
     if (spider.givenAt != 0)
     {
         Send(false);  // until he answers
-        if (now - spider.givenAt > 1500 && AmIThere())
+        if (now - spider.givenAt > 2500)  // he doesn't, so somebody has to do it
         {
             spider.turn++;
             TakeIt();
@@ -619,6 +830,10 @@ static void ProcessTheirs(float step)
 static void PlaySteps(float speed)
 {
     const float away = GetDistance(ToGame(spider.place), TheCamera.GetPosition());
+    if (CSpiderMind::IsSilent(spider.state))
+    {
+        return;
+    }
     for (const SStep& foot : spider.walker.GetSteps())
     {
         if (away < 85.0f)
@@ -654,19 +869,55 @@ static void UpdateLoops(float speed, float step)
             handle = pClip ? CSound::PlayClip(pClip, 0.0f, true) : 0;
         }
     };
-    const bool isUnder = spider.state == CSpiderMind::STATE_GONE || spider.state == CSpiderMind::STATE_EMERGE;
+    // when it does something strange there is no sound at all, not even the one of fear
+    const bool isSilent = CSpiderMind::IsSilent(spider.state);
+    const bool isUnder = isSilent || spider.state == CSpiderMind::STATE_EMERGE;
     const float wantedRunning = isUnder ? 0.0f : std::clamp((speed - 1.5f) / 7.0f, 0.0f, 1.0f);
-    spider.runningLevel += (wantedRunning - spider.runningLevel) * (1.0f - std::exp(-step * 7.0f));
+    spider.runningLevel += (wantedRunning - spider.runningLevel) * (1.0f - std::exp(-step * (isSilent ? 22.0f : 7.0f)));
     keep(spider.running, FILE_SPIDER_RUN);
     CChaosActors::PlaceSound(spider.running, place, 95.0f, spider.runningLevel * 0.75f);
 
     // the closer it is, the more it is heard. It isn't anywhere, it is inside of his head
     const float away = GetDistance(place, TheCamera.GetPosition());
-    const bool isAway = spider.state == CSpiderMind::STATE_GONE || spider.state == CSpiderMind::STATE_LEAVE || CGame::currArea != 0 || away > 160.0f;
+    const bool isAway = isSilent || spider.state == CSpiderMind::STATE_LEAVE || CGame::currArea != 0 || away > 160.0f;
     const float wantedDark = isAway ? 0.0f : std::clamp(1.15f - away / 60.0f, 0.12f, 1.0f);
-    spider.darkLevel += (wantedDark - spider.darkLevel) * (1.0f - std::exp(-step * 1.6f));
+    spider.darkLevel += (wantedDark - spider.darkLevel) * (1.0f - std::exp(-step * (isSilent ? 7.0f : 1.6f)));
     keep(spider.dark, FILE_SPIDER_DARK);
     CSound::SetClipVolume(spider.dark, spider.darkLevel * 0.75f, spider.darkLevel * 0.75f);
+}
+
+// What it does when it isn't like a spider
+
+static void PlayTricks()
+{
+    const uint32_t now = GetTickCount();
+    const auto whisper = [&](eChaosFile file, float volume)
+    {
+        spider.spokenAt = now;
+        Say(file, volume);
+    };
+    if (spider.state == CSpiderMind::STATE_TWIST)
+    {
+        const int clicks = std::min(static_cast<int>(spider.stateTime / CWalker::TWIST_CLICK), CWalker::TWIST_CLICKS);
+        if (clicks > spider.clicks)
+        {
+            spider.clicks = clicks;
+            Say(FILE_SPIDER_CRACK, 1.0f);
+        }
+    }
+    else if (spider.state == CSpiderMind::STATE_STAND)
+    {
+        if (!spider.hasGreeted && spider.stateTime > CWalker::GREETS_FROM + 0.25f)
+        {
+            spider.hasGreeted = true;
+            whisper(FILE_SPIDER_HELLO, 1.0f);
+        }
+    }
+    else if ((spider.state == CSpiderMind::STATE_STATUE || spider.state == CSpiderMind::STATE_SNEAK || spider.state == CSpiderMind::STATE_COPY) &&
+             now - spider.spokenAt > 14000 && spider.stateTime > 1.2f && GetDistance(ToGame(spider.place), TheCamera.GetPosition()) < 30.0f)
+    {
+        whisper(static_cast<eChaosFile>(FILE_SPIDER_VOICE + rand() % (FILE_SPIDER_VOICE_LAST - FILE_SPIDER_VOICE + 1)), 0.9f);
+    }
 }
 
 static void AddShadows()
@@ -781,6 +1032,7 @@ static void ProcessSpider(SChaosRun& run)
 {
     const float step = std::min(CTimer::ms_fTimeStep / 50.0f, 0.1f);
     LoadSkin();
+    WatchShots();
     const uint32_t duration = CChaosEffects::Find(run.id)->durationMs;
     if (spider.isMine)
     {
@@ -831,6 +1083,7 @@ static void ProcessSpider(SChaosRun& run)
         }
     }
     PlaySteps(speed);
+    PlayTricks();
     UpdateLoops(speed, step);
     PushVehicles(speed);
     ScarePeds();
@@ -856,7 +1109,7 @@ static void EndSpider(SChaosRun& run)
 
 void CSpider::DrawInWorld()
 {
-    if (!spider.isActive || !spider.isWalking || spider.state == CSpiderMind::STATE_GONE || !skin.IsLoaded() || CGame::currArea != 0)
+    if (!spider.isActive || !spider.isWalking || CSpiderMind::IsHidden(spider.state) || !skin.IsLoaded() || CGame::currArea != 0)
     {
         return;
     }
@@ -950,11 +1203,11 @@ void CSpider::DrawScreen()
     RwIm2DRenderPrimitive(rwPRIMTYPETRILIST, aVertices, SIDES * 6);
 }
 
-static bool CanStart()
+bool CSpider::CanStart()
 { return LoadSkin() && AmIThere(); }
 
 static const SChaosEffect aEffects[] = {
-    {CSpider::EFFECT, L"Algo viene por vos", DURATION_MS, CHAOS_GROUP_NONE, true, BeginSpider, ProcessSpider, EndSpider, 0, CanStart},
+    {CSpider::EFFECT, L"Algo viene por vos", DURATION_MS, CHAOS_GROUP_NONE, true, BeginSpider, ProcessSpider, EndSpider, 0, CSpider::CanStart},
 };
 
 const SChaosEffect* CSpider::GetAll(int& count)

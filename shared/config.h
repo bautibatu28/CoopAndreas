@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // The last number is changed in every build: the server doesn't let the other versions in
-#define COOPANDREAS_VERSION "0.3.35-alpha"
+#define COOPANDREAS_VERSION "0.3.36-alpha"
 struct Config
 {
     static constexpr uint16_t DEFAULT_PORT = 6767;

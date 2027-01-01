@@ -31,7 +31,8 @@ enum ePower
 
 static constexpr int NEXTBOT_COUNT = 2;
 static constexpr int MAX_SPIDER_TURN = 4095;
-static constexpr int MAX_SPIDER_STATE = 15;
+static constexpr int MAX_SPIDER_STATE = 31;
+static constexpr int MAX_SPIDER_HITS = 15;
 static constexpr float MAX_COORDINATE = 20000.0f;
 static constexpr float MAX_SPEED = 5.0f;
 
@@ -535,6 +536,7 @@ public:
     int32_t turn = 0;
     int32_t state = 0;
     bool isBorn = false;  // it is already somewhere
+    int32_t hits = 0;     // whoever shoots at it says only this, and where
     CVector position{};
     CVector front{};
     CVector up{};
@@ -545,6 +547,11 @@ private:
     {
         serialize_object(stream, senderPlayerid);
         serialize_uint32(stream, startedAt);
+        serialize_int(stream, hits, 0, ChaosShared::MAX_SPIDER_HITS);
+        if (hits > 0)
+        {
+            return ChaosShared::SerializeVector(stream, position, ChaosShared::MAX_COORDINATE);
+        }
         serialize_playerid(stream, owner);
         serialize_int(stream, turn, 0, ChaosShared::MAX_SPIDER_TURN);
         serialize_int(stream, state, 0, ChaosShared::MAX_SPIDER_STATE);

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CBodyGuns.h"
 #include "CFirstPerson.h"
+#include "CHalfLife.h"
 #include "CModLog.h"
 #include <array>
 #include <map>
@@ -309,7 +310,19 @@ static uintptr_t RenderWeaponPedsForPC_ptr;
 
 static void __cdecl RenderWeaponPedsForPC_Hook()
 {
+    // with the physics of Half-Life he has got another one in front of his eyes
+    CPlayerPed* pPed = FindPlayerPed(0);
+    const bool isHidden = pPed && CHalfLife::IsHidden(pPed);
+    RwObject* pWeapon = isHidden ? pPed->m_pWeaponObject : nullptr;
+    if (isHidden)
+    {
+        pPed->m_pWeaponObject = nullptr;
+    }
     plugin::CallDyn(RenderWeaponPedsForPC_ptr);
+    if (isHidden)
+    {
+        pPed->m_pWeaponObject = pWeapon;
+    }
     DrawEverybody();
 }
 

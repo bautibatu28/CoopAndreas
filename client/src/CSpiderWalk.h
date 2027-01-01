@@ -131,6 +131,11 @@ enum ePose
     POSE_CROUCH,  // before the jump
     POSE_LEAP,
     POSE_BITE,
+    POSE_FROZEN,  // nothing moves, as if it was a picture
+    POSE_JERK,    // on tiptoe, and it is only seen from time to time, as in a film with pictures missing
+    POSE_STAND,   // upright, like a person
+    POSE_TWIST,   // the body turns around and the feet stay where they are
+    POSE_DEAD,    // on its back, with the legs folded
     POSE_COUNT
 };
 
@@ -161,6 +166,12 @@ public:
     float GetBreath() const { return m_breath; }  // the size of the abdomen
     const std::vector<SStep>& GetSteps() const { return m_steps; }
     float GetSpeed() const { return Length(m_speed); }
+    void Flinch(float strength);  // something has hit it
+
+    static constexpr float TWIST_CLICK = 0.42f;  // s, it turns a bit each time
+    static constexpr int TWIST_CLICKS = 6;
+    static constexpr float GREETS_FROM = 1.5f;  // s, when it stands
+    static constexpr float GREETS_TO = 4.1f;
 
 private:
     struct SLeg
@@ -178,6 +189,7 @@ private:
         bool isPushing = false;  // it is still on the ground, but the body has already jumped
     };
 
+    void Advance(const SVec& place, const SVec& front, const SVec& up, ePose pose, float poseTime, float depth, float step, Ray ray);
     SVec GetRest(int leg) const;
     bool FindGround(int leg, const SVec& wanted, Ray ray, SHit& hit) const;
     void MoveBase(const SVec& place, const SVec& front, const SVec& up, float step);
@@ -218,6 +230,10 @@ private:
     float m_fangs = 0.0f;
     float m_breath = 1.0f;
     float m_time = 0.0f;
+    float m_flip = 0.0f;  // rad, around the long axis. Half a turn - it is on its back
+    float m_curl = 0.0f;  // 1 - the legs are folded over the belly
+    float m_held = 0.0f;  // s, since the last picture
+    bool m_isUpright = false;
 };
 
 // a leg of two segments from `from` to `to`, it bends towards `up`. The joint in the middle

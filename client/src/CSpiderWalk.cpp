@@ -59,7 +59,7 @@ SFrame SFrame::Make(const SVec& place, const SVec& front, const SVec& up)
 
 static constexpr float CLEARANCE = 1.2f;  // what is lower is only a step for it
 static constexpr float PIECE = 0.3f;      // m, of the way
-static constexpr float HIGHEST_CLIMB = 16.0f;
+static constexpr float HIGHEST_CLIMB = 32.0f;
 static constexpr float GRAVITY = 20.0f;
 static constexpr float WALL = 0.5f;  // of the normal: less is too steep to go on in the same way
 
@@ -385,6 +385,11 @@ static constexpr SPoseLook aPoses[POSE_COUNT] = {
     {0.42f, 0.2f, -1.05f, 0.8f, 1.04f},   // POSE_CROUCH
     {0.95f, 0.05f, 0.25f, 1.0f, 1.0f},    // POSE_LEAP
     {0.72f, -0.3f, 0.55f, 0.6f, 0.95f},   // POSE_BITE
+    {1.0f, 0.0f, 0.0f, 0.2f, 1.0f},       // POSE_FROZEN
+    {1.42f, 0.16f, 0.0f, 0.75f, 0.74f},   // POSE_JERK
+    {2.05f, 1.18f, -1.25f, 0.45f, 0.62f}, // POSE_STAND
+    {1.12f, 0.05f, 0.0f, 0.9f, 0.86f},    // POSE_TWIST
+    {0.6f, 0.0f, 0.0f, 0.35f, 0.8f},      // POSE_DEAD
 };
 
 SVec SpiderWalk::BendTwo(const SVec& from, const SVec& to, float first, float second, const SVec& up)
@@ -592,15 +597,35 @@ void CWalker::MoveBody(ePose pose, float poseTime, float depth, float step)
     const float fangs = pose == POSE_BITE ? 0.5f + 0.5f * std::sin(poseTime * 15.0f) : look.fangs + std::max(GetNoise(21), 0.0f) * 0.15f;
     m_fangs += (std::clamp(fangs, 0.0f, 1.0f) - m_fangs) * GetPart(14.0f, step);
 
+    float flip = 0.0f;
+    float turning = 11.0f;
+    if (pose == POSE_TWIST)
+    {
+        // not evenly: it stops, and then a bit more
+        flip = HALF_TURN * std::min(static_cast<int>(poseTime / TWIST_CLICK), TWIST_CLICKS) / TWIST_CLICKS;
+        turning = 26.0f;
+    }
+    else if (pose == POSE_DEAD)
+    {
+        flip = HALF_TURN;
+        turning = 6.5f;
+        if (m_curl < 0.01f)
+        {
+            m_heightSpeed += 5.5f;  // it jumps when it is hit, and falls on its back
+        }
+    }
+    m_flip += (flip - m_flip) * GetPart(turning, step);
+    m_curl += ((pose == POSE_DEAD ? 1.0f : 0.0f) - m_curl) * GetPart(pose == POSE_DEAD ? 4.5f : 14.0f, step);
+
     // when it lies in wait it doesn't move at all
-    const float calm = pose == POSE_STALK && speed < 0.4f ? 0.15f : 1.0f;
+    const float calm = pose == POSE_DEAD || pose == POSE_TWIST ? 0.0f : (pose == POSE_STALK || pose == POSE_STAND) && speed < 0.4f ? 0.15f : 1.0f;
     const float yaw = GetNoise(5) * 0.02f * calm + tremble * 0.4f;
     const SVec turnedFront = TurnAround(m_base.front, m_base.up, yaw);
     SFrame body = SFrame::Make({}, turnedFront, m_base.up);
     const float up = m_pitch + m_posePitch + m_flying + tremble * 0.6f;
     body.front = TurnAround(body.front, body.right, up);
     body.up = TurnAround(body.up, body.right, up);
-    const float roll = m_roll + GetNoise(7) * 0.015f * calm + tremble;
+    const float roll = m_roll + m_flip + GetNoise(7) * 0.015f * calm + tremble;
     body.right = TurnAround(body.right, body.front, roll);
     body.up = TurnAround(body.up, body.front, roll);
     body.place = m_base.place + m_base.up * (m_height - depth) + m_base.front * m_poseFront + m_base.right * (GetNoise(11) * 0.03f * size * calm + tremble * size);
@@ -661,6 +686,27 @@ bool CWalker::GetFreePlace(int leg, ePose pose, float poseTime, SVec& place) con
             }
             local = {side * (0.95f + wave * 0.2f), 2.7f, -0.5f + std::sin(poseTime * 15.0f + side) * 0.35f};
             break;
+        case POSE_STAND:
+            if (pair > 1)
+            {
+                return false;
+            }
+            // they hang like arms. And with one of them it says hello
+            local = pair == 0 ? SVec{side * 1.15f, 1.15f, -1.75f} : SVec{side * 1.7f, 0.55f, -1.2f};
+            local.z += std::sin(m_time * 1.1f + leg) * 0.06f;
+            if (leg == 1 && poseTime > GREETS_FROM && poseTime < GREETS_TO)
+            {
+                local = {1.9f + std::sin((poseTime - GREETS_FROM) * 7.2f) * 0.95f, 0.9f, 3.3f};
+            }
+            break;
+        case POSE_DEAD:
+        {
+            // the last movements, and then nothing
+            const float alive = std::clamp(1.0f - poseTime / 3.0f, 0.0f, 1.0f);
+            const float twitch = std::sin(m_time * 43.0f + leg * 2.0f) * std::max(GetNoise(60 + leg) - 0.15f, 0.0f) * alive * 0.6f;
+            local = {side * std::cos(m_flip) * (0.35f + 0.1f * pair + twitch), 0.75f - 0.5f * pair, 0.95f + twitch};
+            break;
+        }
         default:
             return false;
     }
@@ -673,17 +719,17 @@ bool CWalker::CanStep(int leg, float hurry) const
     int count = 0;
     for (const SLeg& other : m_aLegs)
     {
-        count += other.isStepping || other.isFree ? 1 : 0;
+        count += other.isStepping || (other.isFree && !m_isUpright) ? 1 : 0;
     }
     const bool isFast = GetSpeed() > 5.0f;
-    if (count >= (isFast ? 5 : 4) && hurry < 2.2f)
+    if (count >= (GetSpeed() > 11.0f ? 6 : isFast ? 5 : 4) && hurry < 2.2f)
     {
         return false;
     }
     // never two which are next to each other, otherwise it would fall
     for (const int next : {leg - 2, leg + 2, leg ^ 1})
     {
-        if (next >= 0 && next < LEGS && (m_aLegs[next].isStepping || (m_aLegs[next].isFree && !isFast)) && hurry < 1.75f)
+        if (next >= 0 && next < LEGS && (m_aLegs[next].isStepping || (m_aLegs[next].isFree && !isFast && !m_isUpright)) && hurry < 1.75f)
         {
             return false;
         }
@@ -691,13 +737,17 @@ bool CWalker::CanStep(int leg, float hurry) const
     return true;
 }
 
+// when it runs really fast its steps are longer
+static float GetLonger(float speed)
+{ return std::clamp((speed - 9.0f) * 0.05f, 0.0f, 0.6f); }
+
 void CWalker::BeginStep(int index)
 {
     SLeg& leg = m_aLegs[index];
     leg.from = leg.foot;
     leg.time = 0.0f;
     // the faster it goes, the less time a foot stands
-    leg.length = std::clamp(1.35f * m_plan.reach / std::max(GetSpeed(), 0.1f), 0.1f, m_lastPose == POSE_STALK ? 0.46f : 0.3f);
+    leg.length = std::clamp(1.35f * m_plan.reach * (1.0f + GetLonger(GetSpeed()) * 0.6f) / std::max(GetSpeed(), 0.1f), 0.085f, m_lastPose == POSE_STALK ? 0.46f : 0.3f);
     leg.isStepping = true;
     leg.isFree = false;
     leg.rested = 0.0f;
@@ -714,7 +764,7 @@ void CWalker::MoveLegs(ePose pose, float poseTime, float depth, float step, Ray 
         // where the foot will be in the middle of its way when it stands
         const SVec rest = m_base.place + (GetRest(i) - m_base.place) * spread;
         const SVec lever = rest - m_base.place;
-        return rest + way * (speed * left + std::min(speed * 0.13f, m_plan.reach * 0.95f)) + Cross(m_base.up, lever) * (m_turning * (left + 0.08f));
+        return rest + way * (speed * left + std::min(speed * 0.13f, m_plan.reach * (0.95f + GetLonger(speed)))) + Cross(m_base.up, lever) * (m_turning * (left + 0.08f));
     };
 
     std::array<std::pair<float, int>, LEGS> aHurries{};
@@ -741,7 +791,7 @@ void CWalker::MoveLegs(ePose pose, float poseTime, float depth, float step, Ray 
             leg.isPushing = false;
             leg.isFree = true;
             leg.isStepping = false;
-            leg.foot = Mix(leg.foot, free, GetPart(pose == POSE_THREAT ? 6.5f : pose == POSE_CROUCH ? 9.0f : 16.0f, step));
+            leg.foot = Mix(leg.foot, free, GetPart(pose == POSE_THREAT ? 6.5f : pose == POSE_STAND ? 5.0f : pose == POSE_CROUCH ? 9.0f : pose == POSE_DEAD ? 7.0f : 16.0f, step));
             continue;
         }
         if (leg.isFree)
@@ -780,7 +830,7 @@ void CWalker::MoveLegs(ePose pose, float poseTime, float depth, float step, Ray 
 
         const SVec rest = m_base.place + (GetRest(i) - m_base.place) * spread;
         const float away = Length(Flatten(leg.foot - rest, m_base.up)) + std::fabs(Dot(leg.foot - m_base.place, m_base.up)) * 0.12f;
-        float reach = m_plan.reach * (1.0f + GetNoise(i * 3) * 0.12f) * (1.0f + std::min(speed * 0.03f, 0.35f));
+        float reach = m_plan.reach * (1.0f + GetNoise(i * 3) * 0.12f) * (1.0f + std::min(speed * 0.03f, 0.35f) + GetLonger(speed));
         if (speed < 0.35f && std::fabs(m_turning) < 0.2f)
         {
             // it puts them in their places after it has stopped
@@ -821,9 +871,16 @@ void CWalker::Bend(int index)
     const float a = plan.aLengths[0];
     const float b = plan.aLengths[1];
     const float c = plan.aLengths[2];
-    const SVec up = m_body.up;
     const SVec hip = m_body.ToWorld(plan.hip);
     const SVec usual = Normal(m_body.Turn({plan.hip.x, plan.hip.y, 0.0f}), m_body.right);
+    // the knees are above the body. But not the ones of a leg which stands on the ground while the body turns around, nor the ones
+    // of the folded ones
+    SVec up = m_body.up;
+    if (!m_aLegs[index].isFree && (m_isUpright || m_flip > 0.05f))
+    {
+        up = m_base.up;
+    }
+    up = Normal(Mix(up, usual * 0.85f - m_body.up, m_curl), up);
     SVec foot = m_aLegs[index].foot;
     const SVec way = foot - hip;
     if (Length(way) > (a + b + c) * 0.985f)
@@ -886,11 +943,52 @@ void CWalker::MovePalps(ePose pose)
     }
 }
 
+void CWalker::Flinch(float strength)
+{
+    m_heightSpeed -= 1.9f * strength;
+    m_tailSpeed += 2.5f * strength;
+    m_posePitch += 0.05f * strength;
+}
+
 void CWalker::Process(const SVec& place, const SVec& front, const SVec& up, ePose pose, float poseTime, float depth, float step, Ray ray)
 {
+    static constexpr float HELD_TIME = 0.17f;
+    static constexpr int PARTS = 4;
     m_steps.clear();
     step = std::clamp(step, 0.0f, 0.12f);
+    if (pose == POSE_FROZEN)
+    {
+        // it doesn't even breathe
+        if (Length(place - m_lastPlace) < 0.4f)
+        {
+            m_speed = {};
+            m_turning = 0.0f;
+            return;
+        }
+        pose = POSE_WALK;  // it has to get there first
+    }
+    if (pose != POSE_JERK)
+    {
+        m_held = 0.0f;
+        Advance(place, front, up, pose, poseTime, depth, step, ray);
+        return;
+    }
+    m_held += step;
+    if (m_held >= HELD_TIME)
+    {
+        const SVec from = m_lastPlace;
+        for (int i = 1; i <= PARTS; i++)
+        {
+            Advance(Mix(from, place, static_cast<float>(i) / PARTS), front, up, pose, poseTime, depth, std::min(m_held, 0.4f) / PARTS, ray);
+        }
+        m_held = 0.0f;
+    }
+}
+
+void CWalker::Advance(const SVec& place, const SVec& front, const SVec& up, ePose pose, float poseTime, float depth, float step, Ray ray)
+{
     m_time += step;
+    m_isUpright = pose == POSE_STAND;
     MoveBase(place, front, up, step);
     MoveBody(pose, poseTime, depth, step);
     MoveLegs(pose, poseTime, depth, step, ray);
