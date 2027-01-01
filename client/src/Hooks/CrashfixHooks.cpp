@@ -48,8 +48,28 @@ static void __declspec(naked) CAnimManager__BlendAnimation_Hook()
     }
 }
 
+// RpAnimBlendClumpUpdateAnimations. When the only movement of somebody ends in this very frame, there is nothing to put into his bones,
+// and the game doesn't look
+struct SMovements
+{
+    int hasOffset;
+    void* aNodes[12];  // the last one is null
+};
+
+static void __fastcall CAnimBlendClumpData__ForAllFrames_Hook(void* This, SKIP_EDX, void* pCallback, SMovements* pMovements)
+{
+    if (pMovements->aNodes[0])
+    {
+        plugin::CallMethod<0x4CF190, void*, void*, SMovements*>(This, pCallback, pMovements);
+    }
+}
+
 void CrashfixHooks::InjectHooks()
 {
+    for (uintptr_t address : {0x4D3664, 0x4D367A, 0x4D36D0, 0x4D36EB, 0x4D3706})
+    {
+        patch::RedirectCall(address, CAnimBlendClumpData__ForAllFrames_Hook);
+    }
     patch::RedirectJump(0x6E3D10, CVehicleAnimGroup__ComputeAnimDoorOffsets_Hook);
     patch::RedirectJump(0x4D4610, CAnimManager__BlendAnimation_Hook);
 

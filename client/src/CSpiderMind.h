@@ -66,7 +66,7 @@ public:
     void Process(const STarget& target, float power, float step, SpiderWalk::Ray ray, SpiderWalk::Ray sight);
     void Leave();                // and it doesn't come back
     void Hide(float seconds);    // at once, and at least for that long
-    void SetResting(bool isResting) { m_isResting = isResting; }  // it goes away, and comes back when it has finished
+    void SetResting(bool isResting) { m_isResting = isResting; }  // it goes away as soon as it can
     bool NeedsPlace() const { return m_state == STATE_HIDDEN && m_hiddenLeft <= 0.0f && !m_isResting; }
     void Appear(const SpiderWalk::SVec& place, const SpiderWalk::SVec& front, eArrival arrival);
     bool CanBite() const;        // if he is there

@@ -41,6 +41,7 @@ private:
 
     static bool IsPaused();
     static bool IsSpiderHere();
+    static void RemoveSpider();
     static void ProcessHost();
     static void ProcessEffects();
     static void FinishAll();

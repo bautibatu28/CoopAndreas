@@ -100,7 +100,10 @@ private:
     float m_duck = 0.0f;
     float m_dive = 0.0f;
     float m_rise = 0.0f;       // -1 - falls, 1 - goes up
-    int m_lead = 1;            // the leg which is in front in this jump
+    float m_falling = 0.0f;    // from very high
+    float m_weight = 0.0f;
+    int m_lead = 1;            // the leg which is in front in this jump, 1 - the right one
+    float m_leadSide = 1.0f;
     float m_land = 0.0f;
     float m_kick = 0.0f;
     float m_sinceShot = 10.0f;

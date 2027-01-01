@@ -90,7 +90,7 @@ void CHalfBody::Process(const SState& state, float step)
     }
     if (hasLanded)
     {
-        m_land = std::clamp(-m_state.speed.z / 7.0f, 0.25f, 1.3f);
+        m_land = std::clamp(-m_state.speed.z / 6.0f, 0.3f, 1.5f);
     }
     m_state = state;
     m_time += step;
@@ -100,11 +100,16 @@ void CHalfBody::Process(const SState& state, float step)
     m_speed = Length(flat);
     const bool isMoving = m_speed > 0.45f;
     m_moving = Follow(m_moving, isMoving ? 1.0f : 0.0f, 11.0f, step);
-    m_air = Follow(m_air, state.isOnGround ? 0.0f : 1.0f, state.isOnGround ? 16.0f : 13.0f, step);
+    m_air = Follow(m_air, state.isOnGround ? 0.0f : 1.0f, state.isOnGround ? 15.0f : 11.0f, step);
     m_duck = Follow(m_duck, state.isDucked ? 1.0f : 0.0f, 13.0f, step);
     m_dive = Follow(m_dive, state.isLongJump && !state.isOnGround ? 1.0f : 0.0f, state.isLongJump ? 9.0f : 12.0f, step);
-    m_rise = Follow(m_rise, std::clamp(state.speed.z / 4.5f, -1.0f, 1.0f), 10.0f, step);
-    m_land = std::max(m_land - step * 4.0f, 0.0f);
+    m_rise = Follow(m_rise, std::clamp(state.speed.z / 6.2f, -1.0f, 1.0f), 26.0f, step);
+    m_falling = Follow(m_falling, !state.isOnGround && state.speed.z < -10.5f ? 1.0f : 0.0f, 6.0f, step);
+    // what he carries weighs: it stays behind when he jumps and when he lands
+    const float pulled = state.isOnGround ? 0.0f : std::clamp(state.speed.z / 6.2f, -1.0f, 1.0f);
+    m_weight = Follow(m_weight, pulled, 15.0f, step);
+    m_leadSide = Follow(m_leadSide, static_cast<float>(m_lead), m_air < 0.3f ? 40.0f : 15.0f, step);
+    m_land = std::max(m_land - step * 3.3f, 0.0f);
     m_kick = std::max(m_kick - step * 3.4f, 0.0f);
     m_hurt = std::max(m_hurt - step * 3.0f, 0.0f);
     m_pitch = Follow(m_pitch, state.pitch, 18.0f, step);
@@ -141,7 +146,7 @@ void CHalfBody::Process(const SState& state, float step)
 
     const float slowest = state.isDucked ? 1.1f : 1.3f;
     const float turns = state.isDucked ? std::clamp(m_speed / 1.5f, slowest, 2.0f) : std::clamp(0.75f + m_speed / 5.4f, slowest, 2.9f);
-    const float rate = isMoving && state.isOnGround ? turns * (m_isBackwards ? -1.0f : 1.0f) : m_isTurning ? 2.2f : isMoving ? 0.35f : 0.0f;
+    const float rate = isMoving && state.isOnGround ? turns * (m_isBackwards ? -1.0f : 1.0f) : m_isTurning ? 2.2f : m_falling > 0.1f ? 1.9f : isMoving ? 0.35f : 0.0f;
     m_phase += rate * step;
     m_phase -= std::floor(m_phase);
 
@@ -197,7 +202,7 @@ CHalfBody::SQuat CHalfBody::GetTurn(const SRot& bone, const SRot& parent)
 void CHalfBody::BendLimb(const SVec& from, SVec& to, float upper, float lower, const SVec& pole, SRot& first, SRot& second)
 {
     SVec way = to - from;
-    const float reach = std::clamp(Length(way), (upper + lower) * 0.4f, (upper + lower) * 0.998f);
+    const float reach = std::clamp(Length(way), (upper + lower) * 0.4f, (upper + lower) * 0.985f);
     way = Normal(way, UP * -1.0f);
     to = from + way * reach;
     const float along = (upper * upper - lower * lower + reach * reach) / (2.0f * reach);
@@ -272,24 +277,41 @@ CHalfBody::SFoot CHalfBody::GetFoot(int side) const
     }
     foot = blend(foot, GetStep(phase - std::floor(phase), sign), m_moving);
 
-    // in the air one knee is in front and the other foot behind
+    // The jump: he pushes with one leg while the other knee goes up, then both are under him, and at the end they look for the ground.
+    // Where he is in it depends on how fast he goes up or down
+    struct SKey
+    {
+        float forward;
+        float up;
+        float tip;
+    };
+    static constexpr SKey aLeading[] = {{0.3f, 0.34f, 0.45f}, {0.38f, 0.52f, 0.5f}, {0.32f, 0.58f, 0.3f}, {0.36f, 0.32f, -0.05f}, {0.34f, 0.1f, -0.25f}};
+    static constexpr SKey aPushing[] = {{-0.46f, 0.1f, 1.15f}, {-0.42f, 0.44f, 1.45f}, {-0.12f, 0.5f, 1.1f}, {0.08f, 0.28f, 0.4f}, {0.0f, 0.12f, 0.15f}};
+    const float moment = (0.5f - 0.5f * m_rise) * 4.0f;
+    const int key = std::clamp(static_cast<int>(moment), 0, 3);
+    const float part = std::clamp(moment - key, 0.0f, 1.0f);
+    const float leading = 0.5f + 0.5f * sign * m_leadSide;  // in the next jump it is the other one
+    const auto follow = [&](const SKey (&aKeys)[5], float SKey::* value)
+    {
+        const float a = aKeys[std::max(key - 1, 0)].*value;
+        const float b = aKeys[key].*value;
+        const float c = aKeys[key + 1].*value;
+        const float d = aKeys[std::min(key + 2, 4)].*value;
+        return b + 0.5f * part * (c - a + part * (2.0f * a - 5.0f * b + 4.0f * c - d + part * (3.0f * (b - c) + d - a)));
+    };
+    const auto curve = [&](float SKey::* value) { return MixFloat(follow(aPushing, value), follow(aLeading, value), leading); };
+    const float fast = MixFloat(0.45f, 1.0f, std::clamp(m_speed / RUN_SPEED, 0.0f, 1.0f));
     SFoot flying;
-    const float up = m_rise * 0.5f + 0.5f;
-    const float fast = std::clamp(m_speed / RUN_SPEED, 0.0f, 1.0f);
-    if (side == m_lead)
-    {
-        flying.ball = {sign * 0.1f, MixFloat(0.2f, 0.34f, up) * MixFloat(0.6f, 1.0f, fast) + ANKLE_BACK * 0.5f, MixFloat(0.24f, 0.5f, up)};
-        flying.tip = MixFloat(0.1f, 0.35f, up);
-    }
-    else
-    {
-        flying.ball = {sign * 0.1f, MixFloat(-0.18f, -0.34f, up) * MixFloat(0.5f, 1.0f, fast), MixFloat(0.2f, 0.34f, up)};
-        flying.tip = MixFloat(0.55f, 1.25f, up);
-    }
+    flying.ball = {sign * 0.11f, curve(&SKey::forward) * fast, std::max(curve(&SKey::up), BALL_UP)};
+    flying.tip = curve(&SKey::tip);
+    // from very high: he moves them like somebody who runs without a floor
+    const float pedal = phase * 2.0f * HALF_TURN;
+    flying.ball.y += std::sin(pedal) * 0.3f * m_falling;
+    flying.ball.z += (0.2f + std::cos(pedal) * 0.16f) * m_falling;
     flying.toe = flying.tip;
     // with the legs up he jumps higher
-    flying.ball.z += m_duck * 0.24f * (1.0f - m_dive);
-    flying.ball.y *= 1.0f - 0.35f * m_duck;
+    flying.ball.z = MixFloat(flying.ball.z, std::max(flying.ball.z, MixFloat(0.42f, 0.5f, leading)), m_duck * (1.0f - m_dive));
+    flying.ball.y = MixFloat(flying.ball.y, MixFloat(-0.1f, 0.3f, leading), 0.5f * m_duck * (1.0f - m_dive));
     return blend(foot, flying, m_air);
 }
 
@@ -346,13 +368,15 @@ void CHalfBody::Pose(const SRig& rig, float bodyYaw, SPose& pose) const
     float height = MixFloat(-0.07f, -0.1f, m_moving);
     height = MixFloat(height, -0.47f + 0.02f * m_moving, m_duck * (1.0f - m_air));
     height -= std::cos(steps - 0.37f * 2.0f * HALF_TURN) * 0.04f * run * (1.0f - m_duck * 0.6f);
-    height -= std::sin(std::min(m_land, 1.0f) * HALF_TURN) * 0.13f * std::max(m_land, 1.0f) * (1.0f - m_air);
-    height += m_air * (0.02f - 0.06f * m_duck) + breath * 0.004f;
+    const float landed = std::sin(std::min(m_land, 1.0f) * HALF_TURN) * std::max(m_land, 1.0f) * (1.0f - m_air);
+    height -= landed * 0.2f;
+    height += m_air * (0.05f - 0.06f * m_duck) + breath * 0.004f;
     height = MixFloat(height, -0.12f, m_dive);
 
     const SVec ahead{0.0f, 1.0f, 0.0f};
-    SVec lean = gone * (0.16f * run) + leaning * (1.0f - m_air) + ahead * (0.3f * m_duck * (1.0f - 0.4f * m_air) + 0.06f * m_air);
-    lean += ahead * (0.16f * std::sin(std::min(m_land, 1.0f) * HALF_TURN));
+    SVec lean = gone * (0.16f * run) + leaning * (1.0f - m_air) + ahead * (0.3f * m_duck * (1.0f - 0.4f * m_air) + 0.02f * m_air);
+    const float tucked = m_air * (1.0f - m_rise * m_rise);
+    lean += ahead * (0.3f * landed + 0.2f * tucked - 0.08f * m_air * std::max(m_rise, 0.0f));
     const float sway = std::sin(m_phase * 2.0f * HALF_TURN);
 
     SRot rootRot;
@@ -485,6 +509,16 @@ void CHalfBody::Pose(const SRig& rig, float bodyYaw, SPose& pose) const
             leftGrip.x = Normal({0.15f, 0.85f, 0.35f}, ahead);
             leftGrip.y = {1.0f, 0.0f, 0.0f};
             break;
+    }
+    const SVec carried = UP * (-0.05f * m_weight - 0.06f * landed);
+    right += carried;
+    leftPlace += carried;
+    if (!isArmed)
+    {
+        // he opens his arms
+        const float open = m_air * (0.5f + 0.5f * m_falling);
+        right += SVec{0.34f, -0.04f, 0.3f} * open;
+        leftPlace += SVec{-0.34f, -0.04f, 0.3f} * open;
     }
     const auto straighten = [](SRot& rot)
     {

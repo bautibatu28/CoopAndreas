@@ -6,6 +6,7 @@
 #include "CChaosHud.h"
 #include "CChaosMode.h"
 #include "CChaosTools.h"
+#include "CConfigLoader.h"
 #include "CModLog.h"
 #include "CServerTime.h"
 #include "CSound.h"
@@ -19,7 +20,9 @@
 using namespace ChaosTools;
 using namespace SpiderWalk;
 
-static constexpr uint32_t DURATION_MS = 24 * 60 * 60 * 1000;  // it doesn't go away
+static constexpr uint32_t OUT_MS = 65000;
+static constexpr uint32_t OUT_MORE_MS = 55000;
+static constexpr uint32_t DURATION_MS = OUT_MS + OUT_MORE_MS + 15000;  // it has gone away before that
 static constexpr uint32_t LAST_MS = 2600;  // it goes away by itself
 static constexpr uint32_t SEND_MS = 80;
 static constexpr uint32_t SILENCE_MS = 3000;  // whoever moved it has gone
@@ -678,38 +681,14 @@ static void OnState(CSpiderMind::eState state)
     }
 }
 
-// It is there for a while, and for another while it isn't. Everybody knows when, because it only depends on the seed
-static bool IsResting(const SChaosRun& run)
+// It is there for a while, and then it goes away. Everybody knows when, because it only depends on the seed
+static bool IsEnding(const SChaosRun& run)
 {
-    static constexpr uint32_t OUT_MS = 65000;
-    static constexpr uint32_t OUT_MORE_MS = 55000;
-    static constexpr uint32_t AWAY_MS = 60000;
-    static constexpr uint32_t AWAY_MORE_MS = 150000;
-    uint32_t dice = run.seed | 1;
-    const auto roll = [&](uint32_t limit)
-    {
-        dice = dice * 1664525u + 1013904223u;
-        return (dice >> 8) % limit;
-    };
-    uint32_t left = run.elapsed;
-    while (true)
-    {
-        const uint32_t out = OUT_MS + roll(OUT_MORE_MS);
-        if (left < out)
-        {
-            return false;
-        }
-        left -= out;
-        const uint32_t away = AWAY_MS + roll(AWAY_MORE_MS);
-        if (left < away)
-        {
-            return true;
-        }
-        left -= away;
-    }
+    const uint32_t dice = (run.seed | 1) * 1664525u + 1013904223u;
+    return run.elapsed >= OUT_MS + (dice >> 8) % OUT_MORE_MS;
 }
 
-static void ProcessMine(float step, uint32_t left, bool isResting)
+static void ProcessMine(float step, uint32_t left, bool isEnding)
 {
     CPlayerPed* pPed = GetPlayer();
     const uint32_t now = GetTickCount();
@@ -734,7 +713,7 @@ static void ProcessMine(float step, uint32_t left, bool isResting)
     }
     if (!spider.isBorn)
     {
-        if (isOutside && !isDead && !isResting)
+        if (isOutside && !isDead && !isEnding)
         {
             BeBorn();
         }
@@ -755,8 +734,9 @@ static void ProcessMine(float step, uint32_t left, bool isResting)
             return;
         }
     }
-    spider.mind.SetResting(isResting);
-    if (left < LAST_MS)
+    // when he doesn't look, or into the ground in front of him, and that was all
+    spider.mind.SetResting(isEnding);
+    if (left < LAST_MS || (isEnding && CSpiderMind::IsHidden(spider.mind.GetState())))
     {
         spider.mind.Leave();
     }
@@ -772,7 +752,7 @@ static void ProcessMine(float step, uint32_t left, bool isResting)
             spider.hasWaited = true;
             spider.doorAt = now + 5000;
         }
-        else if (pPed && !isResting && static_cast<int32_t>(now - spider.doorAt) > 0)
+        else if (pPed && !isEnding && static_cast<int32_t>(now - spider.doorAt) > 0)
         {
             spider.doorAt = now + static_cast<uint32_t>(GetRandom(13000.0f, 26000.0f));
             if (const ClipPtr pClip = CChaosFiles::GetClip(FILE_SPIDER_DOOR))
@@ -1068,7 +1048,7 @@ static void ProcessSpider(SChaosRun& run)
     const uint32_t duration = CChaosEffects::Find(run.id)->durationMs;
     if (spider.isMine)
     {
-        ProcessMine(step, duration > run.elapsed ? duration - run.elapsed : 0, IsResting(run));
+        ProcessMine(step, duration > run.elapsed ? duration - run.elapsed : 0, IsEnding(run));
     }
     else
     {
@@ -1235,8 +1215,25 @@ void CSpider::DrawScreen()
     RwIm2DRenderPrimitive(rwPRIMTYPETRILIST, aVertices, SIDES * 6);
 }
 
+static int nSpiderAllowed = -1;  // not read yet
+
+bool CSpider::IsAllowed()
+{
+    if (nSpiderAllowed < 0)
+    {
+        nSpiderAllowed = CConfigLoader::LoadNumber("chaos-spider", 1) != 0;
+    }
+    return nSpiderAllowed != 0;
+}
+
+void CSpider::SetAllowed(bool isAllowed)
+{
+    nSpiderAllowed = isAllowed;
+    CConfigLoader::SaveNumber("chaos-spider", nSpiderAllowed);
+}
+
 bool CSpider::CanStart()
-{ return LoadSkin() && AmIThere(); }
+{ return IsAllowed() && LoadSkin() && AmIThere(); }
 
 static const SChaosEffect aEffects[] = {
     {CSpider::EFFECT, L"Algo viene por vos", DURATION_MS, CHAOS_GROUP_NONE, true, BeginSpider, ProcessSpider, EndSpider, 0, CSpider::CanStart},

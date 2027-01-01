@@ -535,7 +535,7 @@ bool CChaosMode::AddCompanion()
         if (const SChaosEffect* pActive = CChaosEffects::Find(ms_state.active[i].effect))
         {
             shortCount += pActive->durationMs < LONG_MS && pActive->id != CChaosEffects::EFFECT_EXPLOSION;
-            deadlyCount += pActive->isDeadly && pActive->id != CSpider::EFFECT;  // that one is always there
+            deadlyCount += pActive->isDeadly;
         }
     }
     auto isGood = [&](int id)
@@ -614,19 +614,26 @@ void CChaosMode::Send()
     GetPacketFactory().Send(packet);
 }
 
-// The spider doesn't go away, neither because of a mission
-
-static bool bSpiderWaits = false;
-
 bool CChaosMode::IsSpiderHere()
 {
     return std::any_of(ms_state.active, ms_state.active + ms_state.activeCount,
         [](const State::SActiveEffect& active) { return active.effect == CSpider::EFFECT; });
 }
 
+void CChaosMode::RemoveSpider()
+{
+    for (int i = 0; i < ms_state.activeCount; i++)
+    {
+        if (ms_state.active[i].effect == CSpider::EFFECT)
+        {
+            FinishEarly(CSpider::EFFECT, ms_state.active[i].startedAt);
+            return;
+        }
+    }
+}
+
 void CChaosMode::ProcessHost()
 {
-    bSpiderWaits = bSpiderWaits && ms_state.enabled;
     if (ms_state.enabled)
     {
         if (IsPaused())
@@ -634,7 +641,6 @@ void CChaosMode::ProcessHost()
             if (!ms_bWasPaused)
             {
                 ms_bWasPaused = true;
-                bSpiderWaits = bSpiderWaits || IsSpiderHere();
                 ms_state.voting = false;
                 ms_state.activeCount = 0;
                 ms_nExplosionLeft = 0;
@@ -646,15 +652,6 @@ void CChaosMode::ProcessHost()
         else
         {
             ms_bWasPaused = false;
-            if (bSpiderWaits && CSpider::CanStart())
-            {
-                bSpiderWaits = false;
-                if (!ms_state.mild && !IsSpiderHere())
-                {
-                    AddActive(CSpider::EFFECT);  // it has waited for them until the end of the mission
-                }
-            }
-
             for (int i = 0; i < ms_state.activeCount;)
             {
                 const SChaosEffect* pEffect = CChaosEffects::Find(ms_state.active[i].effect);
@@ -811,6 +808,17 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
         ms_bChanged = true;
         Say(ms_bVoteMode ? "Con votacion: se elige con 1, 2 y 3. Para sacarla, /caos azar" : "Sin votacion: salen al azar");
     }
+    else if (word == L"ara\u00F1a" || word == L"arania" || word == L"arana")
+    {
+        const bool isAllowed = rest.empty() ? !CSpider::IsAllowed() : rest.compare(0, 2, L"no") != 0;
+        CSpider::SetAllowed(isAllowed);
+        if (!isAllowed)
+        {
+            RemoveSpider();
+        }
+        Say(isAllowed ? "La ara\xC3\xB1" "a puede volver a salir"
+                      : "La ara\xC3\xB1" "a no sale m\xC3\xA1s. Para que vuelva: /caos ara\xC3\xB1" "a si");
+    }
     else if (word == L"ya" || word == L"efecto" || word == L"explosion" || word == L"explosi\u00F3n")
     {
         if (!ms_state.enabled)
@@ -826,10 +834,13 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
         int id = word == L"ya" || word == L"efecto" ? _wtoi(rest.c_str()) : CChaosEffects::EFFECT_EXPLOSION;
         if (id == CSpider::EFFECT && IsSpiderHere())
         {
-            // the only way to get rid of it
-            const auto it = std::find_if(ms_state.active, ms_state.active + ms_state.activeCount,
-                [](const State::SActiveEffect& active) { return active.effect == CSpider::EFFECT; });
-            FinishEarly(CSpider::EFFECT, it->startedAt);
+            RemoveSpider();
+            Say("La ara\xC3\xB1" "a se fue. Para que no vuelva m\xC3\xA1s: /caos ara\xC3\xB1" "a no");
+            return;
+        }
+        if (id == CSpider::EFFECT && !CSpider::IsAllowed())
+        {
+            Say("La ara\xC3\xB1" "a est\xC3\xA1 sacada. Para que vuelva: /caos ara\xC3\xB1" "a si");
             return;
         }
         const bool isRandom = word == L"ya" && id == 0;
@@ -854,6 +865,7 @@ void CChaosMode::HandleCommand(const std::wstring& arguments)
         Say("/caos prende y apaga. /caos 60: cada cuantos segundos. /caos ya: uno ahora");
         Say("/caos suave: sin los que matan. /caos todo: con todos. /caos efecto 60: uno por numero");
         Say("/caos explosion: muchos de golpe. /caos votar: se elige entre todos. /caos azar: sin votacion");
+        Say("/caos ara\xC3\xB1" "a no: no sale m\xC3\xA1s. /caos ara\xC3\xB1" "a si: vuelve");
         Say("/caos tranqui, /caos pesado o /caos infierno: que tan fuerte es");
         Say("Solo para vos: /caos volumen 50 (los sonidos) y /caos flashes no (sin destellos)");
     }

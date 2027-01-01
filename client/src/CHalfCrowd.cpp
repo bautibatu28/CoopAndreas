@@ -6,6 +6,7 @@
 using SpiderWalk::SVec;
 
 static constexpr uint32_t SEND_MS = 90;
+static constexpr float GRAVITY = 20.3f;     // m/s2, in that game
 static constexpr uint32_t GONE_MS = 1500;  // nothing has come from him
 
 // the parents of the bones of every pedestrian: the movements of the game need the same ones
@@ -41,7 +42,31 @@ static CPlayerPed* GetPed(const SHalfMember& member)
     return pPlayer ? pPlayer->m_pPed : nullptr;
 }
 
-// the game does it when he falls, swims, drives or is dead
+// The game gives something to do to whoever isn't on the ground, and it happens to the others each time that they jump
+static bool IsOurs(CTask* pTask)
+{
+    if (!pTask)
+    {
+        return true;
+    }
+    switch (pTask->GetTaskType())
+    {
+        case TASK_SIMPLE_JUMP:
+        case TASK_COMPLEX_JUMP:
+        case TASK_COMPLEX_IN_AIR_AND_LAND:
+        case TASK_SIMPLE_IN_AIR:
+        case TASK_SIMPLE_LAND:
+        case TASK_COMPLEX_STUCK_IN_AIR:
+        case TASK_COMPLEX_HIT_RESPONSE:
+        case TASK_COMPLEX_HIT_BY_GUN_RESPONSE:
+        case TASK_SIMPLE_BE_DAMAGED:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// the game does it when he falls down, swims, drives or is dead
 static bool CanPose(CPed* pPed)
 {
     if (!pPed || !pPed->m_pRwClump || !pPed->m_matrix || !pPed->m_pIntelligence || !pPed->IsAlive() || pPed->m_nPedFlags.bInVehicle ||
@@ -50,7 +75,7 @@ static bool CanPose(CPed* pPed)
         return false;
     }
     const auto& aTasks = pPed->m_pIntelligence->m_TaskMgr.m_aPrimaryTasks;
-    return !aTasks[TASK_PRIMARY_PHYSICAL_RESPONSE] && !aTasks[TASK_PRIMARY_EVENT_RESPONSE_TEMP] && !aTasks[TASK_PRIMARY_PRIMARY];
+    return IsOurs(aTasks[TASK_PRIMARY_PHYSICAL_RESPONSE]) && IsOurs(aTasks[TASK_PRIMARY_EVENT_RESPONSE_TEMP]) && IsOurs(aTasks[TASK_PRIMARY_PRIMARY]);
 }
 
 static CHalfBody::eHold GetHold(int weapon)
@@ -280,6 +305,10 @@ void CHalfCrowd::Process()
                 nSentFlags = flags;
                 Send(member, true);
             }
+        }
+        else if (!member.state.isOnGround)
+        {
+            member.state.speed.z -= GRAVITY * step;  // until the next one comes
         }
         if (pPed->m_fHealth < member.health - 3.0f)
         {
